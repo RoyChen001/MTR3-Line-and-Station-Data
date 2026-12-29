@@ -24,6 +24,7 @@
 ```
 ## AI 声明
 本项目在开发、问题排查、代码修改及文档编写过程中使用了 AI 辅助工具（AI-Assisted Development）。
+本项目在任何阶段均未使用任何利用公共知识进行训练，然后阻碍公共研究，同时又保持自身模型免费开放，或者将前沿模型限制在少数精选人员使用的实验室的AI。
 
 ## 许可证
-本项目采用 **[MIT + No Capture License (MITNC-1.1)](LICENSE)**（来源：[the-shop/mitnc](https://github.com/the-shop/mitnc)，SPDX：`LicenseRef-MITNC-1.1`）。
+本项目采用 **[MIT + No Capture License (MITNC-1.1)](LICENSE)**。
