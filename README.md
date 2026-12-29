@@ -25,6 +25,6 @@
 ## AI 声明
 本项目在开发、问题排查、代码修改及文档编写过程中使用了 AI 辅助工具（AI-Assisted Development）。
 
----
+
 ## 许可证
 本项目采用 **[MIT + No Capture License (MITNC-1.1)](LICENSE)**。
