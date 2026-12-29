@@ -207,7 +207,7 @@ public final class StationEditorScreen extends Screen {
         }).bounds(left, y0, 72, 18).build());
 
         addRenderableWidget(Button.builder(Component.translatable("gui.stationdata.lines.open"), b ->
-                Minecraft.getInstance().setScreen(new LineManagerScreen(this)))
+                Minecraft.getInstance().setScreen(new LineEditorScreen(this)))
                 .bounds(left + 76, y0, 72, 18).build());
 
         if (totalPages > 1) {

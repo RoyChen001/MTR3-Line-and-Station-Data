@@ -31,23 +31,51 @@ public final class LocalizedNames {
         return ja.isEmpty() && en.isEmpty() && zh.isEmpty() && ko.isEmpty() && ruby.isEmpty();
     }
 
+    public String primaryCjk() {
+        if (!ja.isEmpty()) return ja;
+        if (!zh.isEmpty()) return zh;
+        return ko;
+    }
+
+    public String primaryDisplay() {
+        final String cjk = primaryCjk();
+        return !cjk.isEmpty() ? cjk : en;
+    }
+
     /**
-     * Clean baseline bilingual string injected into MTR 3 (`ja|en`), safe for all unmodified packs.
+     * Clean baseline bilingual string injected into MTR 3 (`cjk|en`), safe for all unmodified packs.
+     * Supports any subset of ja/en/zh/ko (does not require Japanese).
      */
     public String toMtrBilingual() {
-        if (!ja.isEmpty() && !en.isEmpty()) {
-            return ja + "|" + en;
+        final String cjk = primaryCjk();
+        if (!cjk.isEmpty() && !en.isEmpty()) {
+            return cjk + "|" + en;
         }
-        if (!ja.isEmpty()) {
-            return ja;
+        if (!cjk.isEmpty()) {
+            return cjk;
         }
-        if (!en.isEmpty()) {
-            return en;
+        return en;
+    }
+
+    /**
+     * Combines line names and service/type names into a clean MTR route name
+     * (e.g. "江東線 各駅停車|Koto Line Local"), supporting any subset of the 4 languages.
+     */
+    public static String combineForMtr(LocalizedNames lineNames, LocalizedNames serviceNames) {
+        final LocalizedNames ln = lineNames == null ? EMPTY : lineNames;
+        final LocalizedNames sv = serviceNames == null ? EMPTY : serviceNames;
+        final String cjk = joinNonEmpty(ln.primaryCjk(), sv.primaryCjk());
+        final String eng = joinNonEmpty(ln.en, sv.en);
+        if (!cjk.isEmpty() && !eng.isEmpty()) {
+            return cjk + "|" + eng;
         }
-        if (!zh.isEmpty()) {
-            return zh;
-        }
-        return ko;
+        return !cjk.isEmpty() ? cjk : eng;
+    }
+
+    private static String joinNonEmpty(String a, String b) {
+        if (a == null || a.isEmpty()) return b == null ? "" : b;
+        if (b == null || b.isEmpty()) return a;
+        return a + " " + b;
     }
 
     /**
@@ -55,10 +83,10 @@ public final class LocalizedNames {
      */
     public String forLang(int langIndex) {
         return switch (langIndex) {
-            case 1 -> !en.isEmpty() ? en : ja;
-            case 2 -> !zh.isEmpty() ? zh : (!ja.isEmpty() ? ja : en);
-            case 3 -> !ko.isEmpty() ? ko : (!en.isEmpty() ? en : ja);
-            default -> !ja.isEmpty() ? ja : en;
+            case 1 -> !en.isEmpty() ? en : primaryCjk();
+            case 2 -> !zh.isEmpty() ? zh : (!ja.isEmpty() ? ja : (!en.isEmpty() ? en : ko));
+            case 3 -> !ko.isEmpty() ? ko : (!en.isEmpty() ? en : (!ja.isEmpty() ? ja : zh));
+            default -> !ja.isEmpty() ? ja : (!zh.isEmpty() ? zh : (!ko.isEmpty() ? ko : en));
         };
     }
 

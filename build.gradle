@@ -84,7 +84,7 @@ subprojects {
 
 forgix {
     group = project.maven_group
-    mergedJarName = "StationData-${minecraft_version}-${project.mod_version}.jar"
+    mergedJarName = "${project.archives_base_name}-${minecraft_version}-${project.mod_version}.jar"
     outputDir = "build"
 
     forge {

@@ -7,6 +7,8 @@ import com.stationdata.core.StationDataNetwork;
 import com.stationdata.core.StationDataRuntime;
 import com.stationdata.core.StationDataStore;
 import com.stationdata.data.LineRecord;
+import com.stationdata.data.LineService;
+import com.stationdata.data.LineStop;
 import com.stationdata.data.LocalizedNames;
 import com.stationdata.data.StationArea;
 import com.stationdata.data.StationDataSnapshot;
@@ -163,9 +165,25 @@ final class StationDataTest {
 
         // One line with 3 different train-type MTR routeIds
         final LineRecord fukutoshin = new LineRecord(
-                "F", "F",
+                "line_f_main", "F",
                 new LocalizedNames("副都心線", "Fukutoshin Line", "副都心线", "후쿠토신선", ""),
-                "circle", "#9C5E31", "#FFFFFF", "",
+                "circle", "#9C5E31", "#FFFFFF", "", "TRAIN",
+                List.of(
+                        new LineStop(10L, 1001L, 1002L, Map.of(8, 1008L, 10, 1010L), Map.of(8, 2008L)),
+                        new LineStop(11L, 1101L, 1102L)
+                ),
+                List.of(
+                        new LineService("svc_local",
+                                new LocalizedNames("各駅停車", "Local", "各站停车", "", ""),
+                                "", "", LineService.DIR_BOTH, List.of(8, 10), List.of(10L, 11L),
+                                "NORMAL", true, false, false, "NONE",
+                                Map.of("DOWN:8", 9001L, "UP:8", 9002L)),
+                        new LineService("svc_exp",
+                                new LocalizedNames("急行", "Express", "急行", "", ""),
+                                "", "#EE5A1C", LineService.DIR_DOWN, Collections.emptyList(), List.of(10L),
+                                "NORMAL", true, false, false, "NONE",
+                                Map.of("DOWN:0", 9003L))
+                ),
                 Set.of(9001L, 9002L, 9003L),
                 Collections.emptyMap()
         );
@@ -254,41 +272,149 @@ final class StationDataTest {
         );
         store.upsertStation(st);
         store.upsertLine(new LineRecord(
-                "JY", "JY",
+                "line_jy_1", "JY",
                 new LocalizedNames("山手線", "Yamanote Line", "山手线", "야마노테선", ""),
-                "square", "#9ACD32", "#FFFFFF", "",
+                "square", "#9ACD32", "#FFFFFF", "", "TRAIN",
+                List.of(
+                        new LineStop(777L, 2001L, 2002L, Map.of(6, 2006L, 12, 2012L), Map.of(12, 3012L)),
+                        new LineStop(778L, 2101L, 2102L)
+                ),
+                List.of(new LineService("svc_jy_outer",
+                        new LocalizedNames("外回り", "Outer", "外环", "", ""),
+                        "", "", LineService.DIR_DOWN, List.of(12), List.of(777L, 778L),
+                        "NORMAL", true, false, false, "CLOCKWISE",
+                        Map.of("DOWN:12", 101L))),
                 Set.of(101L, 102L),
                 Map.of("operator", "JR East")
+        ));
+
+        // Duplicate name & duplicate Numbering symbol on a second distinct line (different lineId)
+        store.upsertLine(new LineRecord(
+                "line_jy_2", "JY",
+                new LocalizedNames("山手線", "Yamanote Line", "山手线", "야마노테선", ""),
+                "square", "#9ACD32", "#FFFFFF", "", "TRAIN",
+                List.of(new LineStop(777L, 3001L, 3002L)),
+                List.of(new LineService("svc_jy_inner",
+                        new LocalizedNames("内回り", "Inner", "内环", "", ""),
+                        "", "", LineService.DIR_UP, Collections.emptyList(), List.of(777L),
+                        "NORMAL", true, false, false, "ANTICLOCKWISE",
+                        Map.of("UP:0", 201L))),
+                Set.of(201L),
+                Collections.emptyMap()
         ));
 
         // Disk reload round-trip
         final StationDataStore reloaded = new StationDataStore(tmp);
         final StationDataSnapshot diskSnap = reloaded.loadFromDisk();
         assertEquals(st, diskSnap.station(777L));
+        assertEquals(2, diskSnap.lines.size());
+        assertEquals("line_jy_1", diskSnap.lineForRoute(101L).lineId);
+        assertEquals("line_jy_2", diskSnap.lineForRoute(201L).lineId);
         assertEquals("JY-01", diskSnap.numberingForRoute(777L, 101L).numbering);
+        assertEquals("JY-01", diskSnap.numberingForRoute(777L, 201L).numbering);
+        assertEquals(2, diskSnap.line("line_jy_1").stops.size());
+        assertEquals(1, diskSnap.line("line_jy_1").services.size());
+
+        // Per-car-count platform resolution with fallback to default
+        final LineStop tokyoStop = diskSnap.line("line_jy_1").stops.get(0);
+        assertEquals(2006L, tokyoStop.resolvePlatform(false, 6));
+        assertEquals(2012L, tokyoStop.resolvePlatform(false, 12));
+        assertEquals(2001L, tokyoStop.resolvePlatform(false, 8));  // unconfigured carCount -> fallback to default down
+        assertEquals(3012L, tokyoStop.resolvePlatform(true, 12));
+        assertEquals(2002L, tokyoStop.resolvePlatform(true, 6));   // unconfigured carCount -> fallback to default up
+
+        // Multilingual fallback & MTR name combination without requiring Japanese
+        assertEquals("江东线|Koto Line", new LocalizedNames("", "Koto Line", "江东线", "", "").toMtrBilingual());
+        assertEquals("江东线 各站停车|Koto Line Local", LocalizedNames.combineForMtr(
+                new LocalizedNames("", "Koto Line", "江东线", "", ""),
+                new LocalizedNames("", "Local", "各站停车", "", "")
+        ));
+        assertEquals("강동선 급행", LocalizedNames.combineForMtr(
+                new LocalizedNames("", "", "", "강동선", ""),
+                new LocalizedNames("", "", "", "급행", "")
+        ));
+
+        // Backward compatibility with v1 lines.json format
+        final String v1Json = """
+                {
+                  "lines": {
+                    "line_legacy1": {
+                      "numberingKey": "J",
+                      "symbol": "J",
+                      "names": { "ja": "江東線", "en": "Koto Line" },
+                      "stops": [ { "platformId": 5501, "stationId": 777 } ],
+                      "services": [
+                        {
+                          "id": "svc_old",
+                          "name": "各駅停車|Local",
+                          "stopPlatformIds": [5501],
+                          "mtrRouteId": 8801
+                        }
+                      ],
+                      "routeIds": [8801]
+                    }
+                  }
+                }
+                """;
+        final Map<String, LineRecord> migrated = StationDataSnapshot.parseLinesJson(v1Json);
+        final LineRecord legacy = migrated.get("line_legacy1");
+        assertNotNull(legacy);
+        assertEquals("J", legacy.numberingKey);
+        assertEquals(1, legacy.stops.size());
+        assertEquals(5501L, legacy.stops.get(0).downPlatformId);
+        assertEquals("各駅停車", legacy.services.get(0).names.ja);
+        assertEquals("Local", legacy.services.get(0).names.en);
+        assertEquals(List.of(777L), legacy.services.get(0).stopStationIds);
+        assertEquals(8801L, legacy.services.get(0).mtrRouteIds.get("DOWN:0"));
 
         // GZIP bundle network round-trip
         final byte[] gz = StationDataNetwork.gzip(diskSnap.toBundleJson());
         final StationDataSnapshot decoded = StationDataSnapshot.fromBundleJson(StationDataNetwork.gunzip(gz));
         assertEquals(diskSnap.version, decoded.version);
         assertEquals(st, decoded.station(777L));
-        assertEquals("JR East", decoded.line("JY").extensions.get("operator"));
+        assertEquals("JR East", decoded.line("line_jy_1").extensions.get("operator"));
 
-        // Line rename (replaceLine) and deletion (removeLine) persistence
-        final LineRecord renamedLine = new LineRecord(
-                "JK", "JK",
+        // Event-driven O(1) cleanup when an MTR route is deleted
+        assertFalse(reloaded.onMtrRouteDeleted(999999L)); // untracked route -> no-op
+        assertTrue(reloaded.onMtrRouteDeleted(101L));
+        assertNull(reloaded.snapshot().lineForRoute(101L));
+        assertTrue(reloaded.snapshot().line("line_jy_1").services.get(0).mtrRouteIds.isEmpty());
+        assertNotNull(reloaded.snapshot().lineForRoute(102L)); // untouched route remains
+
+        // Server route-binding merge prevents duplicate MTR Route creation across repeated saves
+        final LineRecord clientResaveWithoutBindings = new LineRecord(
+                "line_jy_2", "JY",
+                new LocalizedNames("山手線", "Yamanote Line", "", "", ""),
+                "square", "#9ACD32", "#FFFFFF", "", "TRAIN",
+                List.of(new LineStop(777L, 3001L, 3002L)),
+                List.of(new LineService("svc_jy_inner",
+                        new LocalizedNames("内回り", "Inner", "", "", ""),
+                        "", "", LineService.DIR_UP, Collections.emptyList(), List.of(777L),
+                        "NORMAL", true, false, false, "ANTICLOCKWISE",
+                        Collections.emptyMap())),
+                Collections.emptySet(),
+                Collections.emptyMap()
+        );
+        final LineRecord merged = StationDataNetwork.mergeServerRouteBindings(
+                reloaded.snapshot(), "line_jy_2", clientResaveWithoutBindings);
+        assertEquals(201L, merged.services.get(0).mtrRouteIds.get("UP:0"));
+        assertTrue(merged.routeIds.contains(201L));
+
+        // Line replacement and deletion persistence
+        final LineRecord updatedLine = new LineRecord(
+                "line_jy_1", "JK",
                 new LocalizedNames("京浜東北線", "Keihin-Tohoku Line", "", "", ""),
-                "square", "#00B2E5", "#FFFFFF", "",
-                Set.of(101L, 102L, 103L),
+                "square", "#00B2E5", "#FFFFFF", "", "TRAIN",
+                Collections.emptyList(), Collections.emptyList(),
+                Set.of(102L, 103L),
                 Map.of("operator", "JR East")
         );
-        final StationDataSnapshot afterRename = reloaded.replaceLine("JY", renamedLine);
-        assertNull(afterRename.line("JY"));
-        assertNotNull(afterRename.line("JK"));
-        assertEquals("JK", afterRename.lineForRoute(103L).lineKey);
+        final StationDataSnapshot afterReplace = reloaded.replaceLine("line_jy_1", updatedLine);
+        assertEquals("JK", afterReplace.lineForRoute(103L).numberingKey);
 
-        assertTrue(reloaded.removeLine("JK"));
-        assertNull(reloaded.snapshot().line("JK"));
-        assertNull(reloaded.snapshot().lineForRoute(101L));
+        assertTrue(reloaded.removeLine("line_jy_1"));
+        assertNull(reloaded.snapshot().line("line_jy_1"));
+        assertNull(reloaded.snapshot().lineForRoute(103L));
+        assertNotNull(reloaded.snapshot().line("line_jy_2")); // duplicate-named sibling unaffected
     }
 }

@@ -5,6 +5,7 @@ import com.google.gson.JsonParser;
 import com.stationdata.StationDataMod;
 import com.stationdata.StationDataPackets;
 import com.stationdata.data.LineRecord;
+import com.stationdata.data.LineService;
 import com.stationdata.data.StationDataSnapshot;
 import com.stationdata.data.StationNumbering;
 import com.stationdata.data.StationRecord;
@@ -75,10 +76,11 @@ public final class StationDataNetwork {
         Registry.sendToPlayer(player, StationDataPackets.PACKET_OPEN_LINES_EDITOR_S2C, buf);
     }
 
-    public static void sendSaveLineC2S(String oldLineKey, LineRecord record) {
+    public static void sendSaveLineC2S(String oldLineId, LineRecord record, boolean syncToMtr) {
         final JsonObject payload = new JsonObject();
-        payload.addProperty("oldLineKey", oldLineKey == null ? "" : oldLineKey.trim());
-        payload.addProperty("lineKey", record.lineKey);
+        payload.addProperty("oldLineId", oldLineId == null ? "" : oldLineId.trim());
+        payload.addProperty("lineId", record.lineId);
+        payload.addProperty("syncToMtr", syncToMtr);
         payload.add("line", StationDataSnapshot.lineToJson(record));
         final byte[] gz = gzip(StationDataSnapshot.GSON.toJson(payload));
         final FriendlyByteBuf buf = new FriendlyByteBuf(Unpooled.buffer(gz.length + 8));
@@ -86,9 +88,9 @@ public final class StationDataNetwork {
         RegistryClient.sendToServer(StationDataPackets.PACKET_SAVE_LINE_C2S, buf);
     }
 
-    public static void sendDeleteLineC2S(String lineKey) {
+    public static void sendDeleteLineC2S(String lineId) {
         final FriendlyByteBuf buf = new FriendlyByteBuf(Unpooled.buffer(32));
-        buf.writeUtf(lineKey == null ? "" : lineKey.trim());
+        buf.writeUtf(lineId == null ? "" : lineId.trim());
         RegistryClient.sendToServer(StationDataPackets.PACKET_DELETE_LINE_C2S, buf);
     }
 
@@ -106,15 +108,18 @@ public final class StationDataNetwork {
             try {
                 final String raw = gunzip(compressed);
                 final JsonObject payload = JsonParser.parseString(raw).getAsJsonObject();
-                final String oldKey = payload.has("oldLineKey") ? payload.get("oldLineKey").getAsString().trim() : "";
-                final String lineKey = payload.get("lineKey").getAsString().trim();
-                if (StationNumbering.isDefaultKey(lineKey)) {
-                    player.displayClientMessage(Component.literal("[StationData] 'default' cannot be used as a lineKey."), false);
-                    return;
-                }
+                final String oldId = payload.has("oldLineId") ? payload.get("oldLineId").getAsString().trim() : "";
+                final String lineId = payload.has("lineId") ? payload.get("lineId").getAsString().trim() : "";
+                final boolean syncToMtr = !payload.has("syncToMtr") || payload.get("syncToMtr").getAsBoolean();
                 final JsonObject lineObj = payload.getAsJsonObject("line");
-                final LineRecord parsed = StationDataSnapshot.parseLineEntry(lineKey, lineObj);
-                final StationDataSnapshot next = store.replaceLine(oldKey, parsed);
+                LineRecord parsed = StationDataSnapshot.parseLineEntry(lineId, lineObj);
+                // Always inherit server-side mtrRouteIds bindings by service.id so editing/saving repeatedly
+                // in the same open screen updates the bound MTR Route in-place instead of creating duplicates.
+                parsed = mergeServerRouteBindings(store.snapshot(), oldId, parsed);
+                if (syncToMtr && !parsed.services.isEmpty()) {
+                    parsed = StationMtrBridge.syncLineServicesToMtr(server, player.serverLevel(), parsed);
+                }
+                final StationDataSnapshot next = store.replaceLine(oldId, parsed);
                 StationDataRuntime.updateServerSnapshot(next);
                 broadcastSnapshot(server, next);
             } catch (Exception e) {
@@ -124,26 +129,61 @@ public final class StationDataNetwork {
         });
     }
 
+    /**
+     * Merges server-known {@code mtrRouteIds} bindings into an incoming client {@link LineRecord}
+     * by matching {@code service.id}, guaranteeing in-place MTR Route updates across consecutive saves.
+     */
+    public static LineRecord mergeServerRouteBindings(StationDataSnapshot serverSnap, String oldId, LineRecord incoming) {
+        if (serverSnap == null || incoming == null) {
+            return incoming;
+        }
+        LineRecord existing = serverSnap.lines.get(incoming.lineId);
+        if (existing == null && oldId != null && !oldId.isBlank()) {
+            existing = serverSnap.lines.get(oldId.trim());
+        }
+        if (existing == null) {
+            return incoming;
+        }
+        final java.util.Map<String, LineService> existingBySvcId = new java.util.HashMap<>();
+        for (LineService s : existing.services) {
+            existingBySvcId.put(s.id, s);
+        }
+        final java.util.List<LineService> mergedServices = new java.util.ArrayList<>(incoming.services.size());
+        final java.util.Set<Long> mergedRouteIds = new java.util.LinkedHashSet<>(incoming.routeIds);
+        for (LineService svc : incoming.services) {
+            final LineService prev = existingBySvcId.get(svc.id);
+            if (prev != null && !prev.mtrRouteIds.isEmpty()) {
+                final java.util.Map<String, Long> combined = new java.util.LinkedHashMap<>(prev.mtrRouteIds);
+                combined.putAll(svc.mtrRouteIds);
+                mergedServices.add(svc.withMtrRouteIds(combined));
+                mergedRouteIds.addAll(combined.values());
+            } else {
+                mergedServices.add(svc);
+            }
+        }
+        return incoming.withServicesAndRoutes(mergedServices, mergedRouteIds);
+    }
+
     public static void receiveDeleteLineC2S(MinecraftServer server, ServerPlayer player, FriendlyByteBuf packet) {
-        final String lineKey = packet.readUtf(128).trim();
+        final String lineId = packet.readUtf(128).trim();
         server.execute(() -> {
             if (RailwayData.hasNoPermission(player)) {
                 player.displayClientMessage(Component.literal("[StationData] No permission to edit lines."), false);
                 return;
             }
             final StationDataStore store = StationDataRuntime.serverStore();
-            if (store == null || lineKey.isEmpty()) {
+            if (store == null || lineId.isEmpty()) {
                 return;
             }
             try {
-                if (store.removeLine(lineKey)) {
+                if (store.removeLine(lineId)) {
                     final StationDataSnapshot next = store.snapshot();
                     StationDataRuntime.updateServerSnapshot(next);
                     broadcastSnapshot(server, next);
                 }
             } catch (Exception e) {
                 StationDataMod.LOGGER.error("[StationData] Failed to delete line '{}' from {}: {}",
-                        lineKey, player.getName().getString(), e.toString());
+                        lineId, player.getName().getString(), e.toString());
             }
         });
     }

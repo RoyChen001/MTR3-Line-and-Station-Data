@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "stationdata",
   "version": "${version}",
-  "name": "StationData",
+  "name": "MTR3-Line-and-Station-Data",
   "description": "Structured station data, unlimited multi-line Numbering, multi-rectangle station bounds, and unified station editor for MTR 3.",
   "authors": [
     "StationData Contributors"

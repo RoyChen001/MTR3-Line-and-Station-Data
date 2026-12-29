@@ -222,15 +222,18 @@ public final class StationDataCommands {
             return 1;
         }
         final StringBuilder matched = new StringBuilder();
-        for (StationRecord st : snap.stations.values()) {
-            final StationNumbering num = st.numberingFor(line.lineKey);
-            if (num != null) {
-                if (matched.length() > 0) matched.append(", ");
-                matched.append(st.names.ja).append("=").append(num.numbering);
+        if (!line.numberingKey.isEmpty()) {
+            for (StationRecord st : snap.stations.values()) {
+                final StationNumbering num = st.numberingFor(line.numberingKey);
+                if (num != null) {
+                    if (matched.length() > 0) matched.append(", ");
+                    matched.append(st.names.ja).append("=").append(num.numbering);
+                }
             }
         }
         src.sendSuccess(() -> Component.literal(
-                "[StationData] Route " + routeId + " -> lineKey=" + line.lineKey
+                "[StationData] Route " + routeId + " -> lineId=" + line.lineId
+                        + " numberingKey=" + (line.numberingKey.isEmpty() ? "(none)" : line.numberingKey)
                         + " symbol=" + line.symbol + " names=" + line.names
                         + " | stationNumberings=[" + matched + "]"), false);
         return 1;
@@ -244,28 +247,30 @@ public final class StationDataCommands {
         }
         final StringBuilder sb = new StringBuilder("[StationData] Lines (" + snap.lines.size() + "):");
         for (LineRecord line : snap.lines.values()) {
-            sb.append("\n  - ").append(line.lineKey)
-                    .append(" (").append(line.names.toMtrBilingual()).append(")")
+            sb.append("\n  - ").append(line.lineId)
+                    .append(" ").append(line.displayLabel())
+                    .append(" stops=").append(line.stops.size())
+                    .append(" services=").append(line.services.size())
                     .append(" routes=").append(line.routeIds.size());
         }
         src.sendSuccess(() -> Component.literal(sb.toString()), false);
         return 1;
     }
 
-    private static int bindRoute(CommandSourceStack src, String rawKey, long routeId, boolean add) {
+    private static int bindRoute(CommandSourceStack src, String rawIdOrKey, long routeId, boolean add) {
         final StationDataStore store = StationDataRuntime.serverStore();
         if (store == null) {
             src.sendFailure(Component.literal("[StationData] Store not initialized."));
             return 0;
         }
-        final String key = rawKey == null ? "" : rawKey.trim();
-        if (StationNumbering.isDefaultKey(key)) {
-            src.sendFailure(Component.literal("[StationData] 'default' cannot be used as a lineKey."));
+        final String key = rawIdOrKey == null ? "" : rawIdOrKey.trim();
+        if (key.isEmpty()) {
+            src.sendFailure(Component.literal("[StationData] lineId cannot be empty."));
             return 0;
         }
         final LineRecord existing = store.snapshot().line(key);
         if (!add && existing == null) {
-            src.sendFailure(Component.literal("[StationData] Unknown lineKey: " + key));
+            src.sendFailure(Component.literal("[StationData] Unknown line: " + key));
             return 0;
         }
         final Set<Long> nextRoutes = new LinkedHashSet<>(existing != null ? existing.routeIds : Collections.emptySet());
@@ -275,16 +280,17 @@ public final class StationDataCommands {
             nextRoutes.remove(routeId);
         }
         final LineRecord updated = existing != null
-                ? new LineRecord(existing.lineKey, existing.symbol, existing.names, existing.shape,
-                        existing.ringColor, existing.bgColor, existing.textColor, nextRoutes, existing.extensions)
-                : new LineRecord(key, key, LocalizedNames.EMPTY, "circle", "", "", "", nextRoutes, Collections.emptyMap());
+                ? existing.withServicesAndRoutes(existing.services, nextRoutes)
+                : new LineRecord(LineRecord.newLineId(), StationNumbering.isDefaultKey(key) ? "" : key,
+                        LocalizedNames.EMPTY, "circle", "", "", "", "TRAIN",
+                        Collections.emptyList(), Collections.emptyList(), nextRoutes, Collections.emptyMap());
         try {
             final StationDataSnapshot snap = store.upsertLine(updated);
             StationDataRuntime.updateServerSnapshot(snap);
             StationDataNetwork.broadcastSnapshot(src.getServer(), snap);
             src.sendSuccess(() -> Component.literal(
                     "[StationData] " + (add ? "Bound" : "Unbound") + " route " + routeId
-                            + (add ? " -> " : " from ") + key + " (total routes=" + updated.routeIds.size() + ")."), true);
+                            + (add ? " -> " : " from ") + updated.lineId + " (total routes=" + updated.routeIds.size() + ")."), true);
             return 1;
         } catch (Exception e) {
             src.sendFailure(Component.literal("[StationData] Failed to update line: " + e.getMessage()));
@@ -292,22 +298,26 @@ public final class StationDataCommands {
         }
     }
 
-    private static int deleteLine(CommandSourceStack src, String rawKey) {
+    private static int deleteLine(CommandSourceStack src, String rawIdOrKey) {
         final StationDataStore store = StationDataRuntime.serverStore();
         if (store == null) {
             src.sendFailure(Component.literal("[StationData] Store not initialized."));
             return 0;
         }
-        final String key = rawKey == null ? "" : rawKey.trim();
+        final LineRecord existing = store.snapshot().line(rawIdOrKey);
+        if (existing == null) {
+            src.sendFailure(Component.literal("[StationData] Unknown line: " + rawIdOrKey));
+            return 0;
+        }
         try {
-            if (!store.removeLine(key)) {
-                src.sendFailure(Component.literal("[StationData] Unknown lineKey: " + key));
+            if (!store.removeLine(existing.lineId)) {
+                src.sendFailure(Component.literal("[StationData] Unknown line: " + existing.lineId));
                 return 0;
             }
             final StationDataSnapshot snap = store.snapshot();
             StationDataRuntime.updateServerSnapshot(snap);
             StationDataNetwork.broadcastSnapshot(src.getServer(), snap);
-            src.sendSuccess(() -> Component.literal("[StationData] Deleted line '" + key + "'."), true);
+            src.sendSuccess(() -> Component.literal("[StationData] Deleted line '" + existing.lineId + "'."), true);
             return 1;
         } catch (Exception e) {
             src.sendFailure(Component.literal("[StationData] Failed to delete line: " + e.getMessage()));

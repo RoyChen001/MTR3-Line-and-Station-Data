@@ -5,10 +5,12 @@
   "compatibilityLevel": "JAVA_17",
   "mixins": [
     "MixinAreaBase",
-    "MixinDataCache"
+    "MixinDataCache",
+    "MixinPacketTrainDataGuiServer"
   ],
   "client": [
     "EditNameColorScreenBaseAccessor",
+    "MixinDashboardScreen",
     "MixinMinecraftClient",
     "MixinWidgetMap"
   ],

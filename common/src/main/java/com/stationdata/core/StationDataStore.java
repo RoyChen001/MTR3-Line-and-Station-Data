@@ -1,6 +1,7 @@
 package com.stationdata.core;
 
 import com.stationdata.data.LineRecord;
+import com.stationdata.data.LineService;
 import com.stationdata.data.LocalizedNames;
 import com.stationdata.data.StationArea;
 import com.stationdata.data.StationDataSnapshot;
@@ -16,6 +17,7 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -66,6 +68,7 @@ public final class StationDataStore {
     private final AtomicLong versionCounter = new AtomicLong(0L);
     private final Map<Long, StationRecord> stations = new LinkedHashMap<>();
     private final Map<String, LineRecord> lines = new LinkedHashMap<>();
+    private final Map<Long, String> routeIdToLineId = new HashMap<>();
     private volatile StationDataSnapshot snapshot = StationDataSnapshot.EMPTY;
 
     public StationDataStore(Path dataDir) {
@@ -274,34 +277,34 @@ public final class StationDataStore {
 
     public synchronized StationDataSnapshot upsertLine(LineRecord line) throws IOException {
         Objects.requireNonNull(line, "line");
-        lines.put(line.lineKey, line);
+        lines.put(line.lineId, line);
         rebuildSnapshot();
         writeLinesFile();
         return snapshot;
     }
 
     /**
-     * Replaces/renames a line record (removing {@code oldLineKey} if renamed) and persists lines.json.
+     * Replaces a line record by internal {@code lineId} and persists lines.json.
      */
-    public synchronized StationDataSnapshot replaceLine(String oldLineKey, LineRecord line) throws IOException {
+    public synchronized StationDataSnapshot replaceLine(String oldLineId, LineRecord line) throws IOException {
         Objects.requireNonNull(line, "line");
-        if (oldLineKey != null && !oldLineKey.isBlank() && !oldLineKey.equals(line.lineKey)) {
-            lines.remove(oldLineKey.trim());
+        if (oldLineId != null && !oldLineId.isBlank() && !oldLineId.equals(line.lineId)) {
+            lines.remove(oldLineId.trim());
         }
-        lines.put(line.lineKey, line);
+        lines.put(line.lineId, line);
         rebuildSnapshot();
         writeLinesFile();
         return snapshot;
     }
 
     /**
-     * Removes a line record by key and persists lines.json.
+     * Removes a line record by {@code lineId} and persists lines.json.
      */
-    public synchronized boolean removeLine(String lineKey) throws IOException {
-        if (lineKey == null || lineKey.isBlank()) {
+    public synchronized boolean removeLine(String lineId) throws IOException {
+        if (lineId == null || lineId.isBlank()) {
             return false;
         }
-        if (lines.remove(lineKey.trim()) != null) {
+        if (lines.remove(lineId.trim()) != null) {
             rebuildSnapshot();
             writeLinesFile();
             return true;
@@ -309,7 +312,56 @@ public final class StationDataStore {
         return false;
     }
 
+    /**
+     * Event-driven O(1) cleanup when an MTR Route is deleted:
+     * looks up {@code routeId} in {@code routeIdToLineId}, clears the matching internal
+     * {@code LineService.mtrRouteId} and removes it from {@code routeIds}.
+     * Does nothing and avoids disk writes if the deleted route is not tracked.
+     */
+    public synchronized boolean onMtrRouteDeleted(long routeId) throws IOException {
+        if (routeId == 0L) {
+            return false;
+        }
+        final String lineId = routeIdToLineId.get(routeId);
+        if (lineId == null) {
+            return false;
+        }
+        final LineRecord existing = lines.get(lineId);
+        if (existing == null) {
+            routeIdToLineId.remove(routeId);
+            return false;
+        }
+        boolean modified = false;
+        final List<LineService> nextServices = new ArrayList<>(existing.services.size());
+        for (LineService svc : existing.services) {
+            final LineService cleaned = svc.withoutMtrRouteId(routeId);
+            if (cleaned != svc) {
+                modified = true;
+            }
+            nextServices.add(cleaned);
+        }
+        final Set<Long> nextRouteIds = new LinkedHashSet<>(existing.routeIds);
+        if (nextRouteIds.remove(routeId)) {
+            modified = true;
+        }
+        if (!modified) {
+            return false;
+        }
+        lines.put(lineId, existing.withServicesAndRoutes(nextServices, nextRouteIds));
+        rebuildSnapshot();
+        writeLinesFile();
+        return true;
+    }
+
     private void rebuildSnapshot() {
+        routeIdToLineId.clear();
+        for (LineRecord line : lines.values()) {
+            for (Long rid : line.routeIds) {
+                if (rid != null && rid != 0L) {
+                    routeIdToLineId.putIfAbsent(rid, line.lineId);
+                }
+            }
+        }
         final long nextVer = versionCounter.incrementAndGet();
         this.snapshot = new StationDataSnapshot(nextVer, new LinkedHashMap<>(stations), new LinkedHashMap<>(lines));
     }

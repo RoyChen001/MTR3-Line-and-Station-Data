@@ -1,6 +1,10 @@
 package com.stationdata.core;
 
 import com.stationdata.StationDataMod;
+import com.stationdata.data.LineRecord;
+import com.stationdata.data.LineService;
+import com.stationdata.data.LineStop;
+import com.stationdata.data.LocalizedNames;
 import com.stationdata.data.StationArea;
 import com.stationdata.data.StationDataSnapshot;
 import com.stationdata.data.StationRecord;
@@ -10,7 +14,10 @@ import mtr.client.ClientData;
 import mtr.data.AreaBase;
 import mtr.data.DataCache;
 import mtr.data.RailwayData;
+import mtr.data.Route;
+import mtr.data.RouteType;
 import mtr.data.Station;
+import mtr.data.TransportMode;
 import mtr.packet.IPacket;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.server.MinecraftServer;
@@ -20,7 +27,9 @@ import net.minecraft.util.Tuple;
 
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -337,6 +346,235 @@ public final class StationMtrBridge {
         }
 
         return modified;
+    }
+
+    /**
+     * Event-driven O(1) handler invoked when MTR deletes a Route on the server.
+     * Unbinds the deleted routeId from lines.json only if tracked; zero overhead otherwise.
+     */
+    public static void onMtrRouteDeleted(MinecraftServer server, long routeId) {
+        if (server == null || routeId == 0L) {
+            return;
+        }
+        final StationDataStore store = StationDataRuntime.serverStore();
+        if (store == null) {
+            return;
+        }
+        try {
+            if (store.onMtrRouteDeleted(routeId)) {
+                final StationDataSnapshot next = store.snapshot();
+                StationDataRuntime.updateServerSnapshot(next);
+                StationDataNetwork.broadcastSnapshot(server, next);
+            }
+        } catch (IOException e) {
+            StationDataMod.LOGGER.error("[StationData] Failed to unbind deleted MTR route {}: {}", routeId, e.toString());
+        }
+    }
+
+    /**
+     * Syncs all {@link LineService} patterns under a {@link LineRecord} back to MTR's {@link RailwayData#routes}.
+     * Expands each service across its configured direction(s) (DOWN/UP/BOTH) and optional carCounts,
+     * resolving per-car-count platforms with fallback to each station's default platform,
+     * names each MTR Route as "LineName ServiceName" (with direction/car suffix when expanded),
+     * updates existing Routes in-place, and broadcasts updates to clients.
+     */
+    public static LineRecord syncLineServicesToMtr(MinecraftServer server, ServerLevel level, LineRecord line) {
+        if (server == null || level == null || line == null || line.services.isEmpty()) {
+            return line;
+        }
+        final RailwayData rd = RailwayData.getInstance(level);
+        if (rd == null) {
+            return line;
+        }
+        enterSuppressHook();
+        try {
+            CACHE_TO_LEVEL.put(rd.dataCache, level);
+            final TransportMode mode = parseTransportMode(line.transportMode);
+            final int defaultColor = parseHexColorOrFallback(line.ringColor, 0x4488CC);
+
+            final List<LineService> updatedServices = new ArrayList<>(line.services.size());
+            final Set<Long> nextRouteIds = new LinkedHashSet<>(line.routeIds);
+            boolean anyMtrChanged = false;
+
+            for (LineService svc : line.services) {
+                final List<Boolean> directions = resolveDirections(svc.directionMode);
+                final List<Integer> carList = svc.carCounts.isEmpty() ? List.of(0) : svc.carCounts;
+                final Set<Long> allowedStations = new HashSet<>(svc.stopStationIds);
+                final Map<String, Long> nextSlotMap = new java.util.LinkedHashMap<>(svc.mtrRouteIds);
+
+                final String baseCombinedName = !svc.routeNameOverride.isEmpty()
+                        ? svc.routeNameOverride
+                        : LocalizedNames.combineForMtr(line.names, svc.names);
+                final String fallbackBaseName = !baseCombinedName.isEmpty() ? baseCombinedName : line.displayLabel();
+                final String svcTypeLabel = svc.names.toMtrBilingual();
+                final int svcColor = parseHexColorOrFallback(svc.color, defaultColor);
+                final RouteType rType = parseRouteType(svc.routeType);
+                final Route.CircularState cState = parseCircularState(svc.circularState);
+
+                for (boolean isUp : directions) {
+                    for (int carCount : carList) {
+                        final List<Long> resolvedPids = resolveServicePlatformSequence(line.stops, allowedStations, isUp, carCount);
+                        final String slotKey = LineService.routeSlotKey(isUp, carCount);
+                        final Long existingId = svc.mtrRouteIds.get(slotKey);
+
+                        // Avoid creating brand-new empty MTR routes when one direction has no configured platforms yet
+                        if (resolvedPids.isEmpty() && (existingId == null || existingId == 0L)) {
+                            continue;
+                        }
+
+                        Route route = (existingId != null && existingId != 0L)
+                                ? rd.dataCache.routeIdMap.get(existingId)
+                                : null;
+                        if (route == null) {
+                            route = new Route(mode);
+                            rd.routes.add(route);
+                        }
+
+                        route.name = formatExpandedRouteName(fallbackBaseName, directions.size() > 1, isUp, carCount);
+                        route.color = svcColor;
+                        route.lightRailRouteNumber = svcTypeLabel;
+                        route.routeType = rType;
+                        route.isLightRailRoute = svc.isLightRailRoute;
+                        route.isHidden = svc.isHidden;
+                        route.disableNextStationAnnouncements = svc.disableNextStationAnnouncements;
+                        route.circularState = cState;
+
+                        // Preserve existing per-platform custom settings (customDestination, dwellTime, etc.)
+                        final Map<Long, Route.RoutePlatform> existingByPid = new HashMap<>();
+                        for (Route.RoutePlatform rp : route.platformIds) {
+                            if (rp != null) {
+                                existingByPid.putIfAbsent(rp.platformId, rp);
+                            }
+                        }
+                        route.platformIds.clear();
+                        for (Long pid : resolvedPids) {
+                            final Route.RoutePlatform reused = existingByPid.get(pid);
+                            route.platformIds.add(reused != null ? reused : new Route.RoutePlatform(pid));
+                        }
+
+                        route.setNameColor(buf -> broadcastToLevel(level, IPacket.PACKET_UPDATE_ROUTE, buf));
+                        route.setPlatformIds(buf -> broadcastToLevel(level, IPacket.PACKET_UPDATE_ROUTE, buf));
+                        route.setExtraData(buf -> broadcastToLevel(level, IPacket.PACKET_UPDATE_ROUTE, buf));
+
+                        anyMtrChanged = true;
+                        nextSlotMap.put(slotKey, route.id);
+                        nextRouteIds.add(route.id);
+                    }
+                }
+                updatedServices.add(svc.withMtrRouteIds(nextSlotMap));
+            }
+
+            if (anyMtrChanged) {
+                rd.setDirty();
+                rd.dataCache.sync();
+            }
+            return line.withServicesAndRoutes(updatedServices, nextRouteIds);
+        } finally {
+            exitSuppressHook();
+        }
+    }
+
+    private static List<Boolean> resolveDirections(String directionMode) {
+        if (LineService.DIR_DOWN.equals(directionMode)) {
+            return List.of(false);
+        }
+        if (LineService.DIR_UP.equals(directionMode)) {
+            return List.of(true);
+        }
+        return List.of(false, true);
+    }
+
+    private static List<Long> resolveServicePlatformSequence(List<LineStop> stops,
+                                                             Set<Long> allowedStations,
+                                                             boolean isUp,
+                                                             int carCount) {
+        final List<Long> out = new ArrayList<>();
+        if (stops == null || stops.isEmpty()) {
+            return out;
+        }
+        final int n = stops.size();
+        for (int idx = 0; idx < n; idx++) {
+            final LineStop stop = isUp ? stops.get(n - 1 - idx) : stops.get(idx);
+            if (stop == null) continue;
+            if (!allowedStations.isEmpty() && stop.stationId != 0L && !allowedStations.contains(stop.stationId)) {
+                continue;
+            }
+            final long pid = stop.resolvePlatform(isUp, carCount);
+            if (pid != 0L) {
+                out.add(pid);
+            }
+        }
+        return out;
+    }
+
+    private static String formatExpandedRouteName(String baseName, boolean multiDir, boolean isUp, int carCount) {
+        if (!multiDir && carCount <= 0) {
+            return baseName;
+        }
+        final StringBuilder cjkSuffix = new StringBuilder();
+        final StringBuilder enSuffix = new StringBuilder();
+        if (multiDir) {
+            cjkSuffix.append(isUp ? "上行" : "下行");
+            enSuffix.append(isUp ? "Up" : "Down");
+        }
+        if (carCount > 0) {
+            if (cjkSuffix.length() > 0) cjkSuffix.append("·");
+            if (enSuffix.length() > 0) enSuffix.append(" ");
+            cjkSuffix.append(carCount).append("両");
+            enSuffix.append(carCount).append("-Car");
+        }
+        final int pipe = baseName.indexOf('|');
+        if (pipe >= 0) {
+            final String left = baseName.substring(0, pipe).trim();
+            final String right = baseName.substring(pipe + 1).trim();
+            return left + " (" + cjkSuffix + ")|" + right + " (" + enSuffix + ")";
+        }
+        return baseName + " (" + cjkSuffix + ")";
+    }
+
+    private static TransportMode parseTransportMode(String raw) {
+        if (raw != null && !raw.isBlank()) {
+            try {
+                return TransportMode.valueOf(raw.trim().toUpperCase(java.util.Locale.ROOT));
+            } catch (IllegalArgumentException ignored) {
+            }
+        }
+        return TransportMode.TRAIN;
+    }
+
+    private static RouteType parseRouteType(String raw) {
+        if (raw != null && !raw.isBlank()) {
+            try {
+                return RouteType.valueOf(raw.trim().toUpperCase(java.util.Locale.ROOT));
+            } catch (IllegalArgumentException ignored) {
+            }
+        }
+        return RouteType.NORMAL;
+    }
+
+    private static Route.CircularState parseCircularState(String raw) {
+        if (raw != null && !raw.isBlank()) {
+            try {
+                return Route.CircularState.valueOf(raw.trim().toUpperCase(java.util.Locale.ROOT));
+            } catch (IllegalArgumentException ignored) {
+            }
+        }
+        return Route.CircularState.NONE;
+    }
+
+    private static int parseHexColorOrFallback(String raw, int fallback) {
+        if (raw != null) {
+            String s = raw.trim();
+            if (s.startsWith("#")) s = s.substring(1);
+            else if (s.startsWith("0x") || s.startsWith("0X")) s = s.substring(2);
+            if (s.length() == 6) {
+                try {
+                    return Integer.parseInt(s, 16) & 0xFFFFFF;
+                } catch (NumberFormatException ignored) {
+                }
+            }
+        }
+        return fallback & 0xFFFFFF;
     }
 
     private static void broadcastToLevel(ServerLevel level, net.minecraft.resources.ResourceLocation packetId, FriendlyByteBuf source) {

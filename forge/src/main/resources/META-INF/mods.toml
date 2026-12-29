@@ -5,7 +5,7 @@ license = "LicenseRef-MITNC-1.1"
 [[mods]]
 modId = "stationdata"
 version = "${version}"
-displayName = "StationData"
+displayName = "MTR3-Line-and-Station-Data"
 authors = "StationData Contributors"
 description = "Structured station data, unlimited multi-line Numbering, multi-rectangle station bounds, and unified station editor for MTR 3."
 

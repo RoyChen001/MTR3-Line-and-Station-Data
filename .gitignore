@@ -14,3 +14,5 @@ Thumbs.db
 out/
 logs/
 *.log
+history.md
+function.md

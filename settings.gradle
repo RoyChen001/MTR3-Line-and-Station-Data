@@ -12,4 +12,4 @@ include("common")
 include("fabric")
 include("forge")
 
-rootProject.name = "StationData"
+rootProject.name = "MTR3-Line-and-Station-Data"
