@@ -255,6 +255,9 @@ public final class StationEditorScreen extends Screen {
             init();
         }).bounds(left, y0, 72, 18).build());
 
+        addRenderableWidget(Button.builder(Component.translatable("gui.stationdata.map.pick"), b -> openAreaMapPicker(-1))
+                .bounds(left + 76, y0, 76, 18).build());
+
         if (totalPages > 1) {
             final Button prev = addRenderableWidget(Button.builder(Component.literal("<"), b -> {
                 areaPage = Math.max(0, areaPage - 1);
@@ -275,22 +278,25 @@ public final class StationEditorScreen extends Screen {
         for (int i = start; i < end; i++) {
             final int idx = i;
             final MutableArea item = editAreas.get(idx);
-            addBox(left, rowY, 64, item.x1, s -> item.x1 = s);
-            addBox(left + 68, rowY, 64, item.z1, s -> item.z1 = s);
-            addBox(left + 140, rowY, 64, item.x2, s -> item.x2 = s);
-            addBox(left + 208, rowY, 64, item.z2, s -> item.z2 = s);
+            addBox(left, rowY, 58, item.x1, s -> item.x1 = s);
+            addBox(left + 62, rowY, 58, item.z1, s -> item.z1 = s);
+            addBox(left + 126, rowY, 58, item.x2, s -> item.x2 = s);
+            addBox(left + 188, rowY, 58, item.z2, s -> item.z2 = s);
+
+            addRenderableWidget(Button.builder(Component.translatable("gui.stationdata.map.row_pick"), b -> openAreaMapPicker(idx))
+                    .bounds(left + 252, rowY, 40, 18).build());
 
             addRenderableWidget(Button.builder(Component.literal("P1=我"), b -> {
                 item.x1 = String.valueOf(currentPlayerX());
                 item.z1 = String.valueOf(currentPlayerZ());
                 init();
-            }).bounds(left + 278, rowY, 46, 18).build());
+            }).bounds(left + 296, rowY, 46, 18).build());
 
             addRenderableWidget(Button.builder(Component.literal("P2=我"), b -> {
                 item.x2 = String.valueOf(currentPlayerX());
                 item.z2 = String.valueOf(currentPlayerZ());
                 init();
-            }).bounds(left + 328, rowY, 46, 18).build());
+            }).bounds(left + 346, rowY, 46, 18).build());
 
             addRenderableWidget(Button.builder(Component.literal("X"), b -> {
                 editAreas.remove(idx);
@@ -298,6 +304,39 @@ public final class StationEditorScreen extends Screen {
             }).bounds(left + panelW - 24, rowY, 24, 18).build());
             rowY += 24;
         }
+    }
+
+    private void openAreaMapPicker(int replaceIndex) {
+        final List<StationArea> parsed = new ArrayList<>(editAreas.size());
+        int mappedReplaceIdx = -1;
+        for (int i = 0; i < editAreas.size(); i++) {
+            final MutableArea ma = editAreas.get(i);
+            try {
+                final int x1 = Integer.parseInt(ma.x1.trim());
+                final int z1 = Integer.parseInt(ma.z1.trim());
+                final int x2 = Integer.parseInt(ma.x2.trim());
+                final int z2 = Integer.parseInt(ma.z2.trim());
+                if (i == replaceIndex) {
+                    mappedReplaceIdx = parsed.size();
+                }
+                parsed.add(new StationArea(x1, z1, x2, z2));
+            } catch (NumberFormatException ignored) {
+                if (i == replaceIndex) {
+                    statusMessage = "Error: Invalid coordinates in selected row.";
+                    return;
+                }
+            }
+        }
+        statusMessage = "";
+        Minecraft.getInstance().setScreen(new StationAreaMapScreen(this, station, parsed, mappedReplaceIdx, updated -> {
+            editAreas.clear();
+            for (StationArea a : updated) {
+                editAreas.add(new MutableArea(a.minX, a.minZ, a.maxX, a.maxZ));
+            }
+            if (replaceIndex < 0 && !editAreas.isEmpty()) {
+                areaPage = Math.max(0, (editAreas.size() - 1) / ROWS_PER_PAGE);
+            }
+        }));
     }
 
     private EditBox addBox(int x, int y, int w, String initial, java.util.function.Consumer<String> onChange) {
@@ -460,11 +499,11 @@ public final class StationEditorScreen extends Screen {
             g.drawString(this.font, "边框色", left + 204, contentTop + 23, 0xCCCCCC);
             g.drawString(this.font, "底色", left + 284, contentTop + 23, 0xCCCCCC);
         } else {
-            g.drawString(this.font, "共 " + editAreas.size() + " 个子矩形 (支持 L/T 形不规则范围)", left + 80, contentTop + 5, 0x99E6FF);
+            g.drawString(this.font, "共 " + editAreas.size() + " 个子矩形 (支持 L/T 形范围)", left + 158, contentTop + 5, 0x99E6FF);
             g.drawString(this.font, "x1", left, contentTop + 23, 0xCCCCCC);
-            g.drawString(this.font, "z1", left + 68, contentTop + 23, 0xCCCCCC);
-            g.drawString(this.font, "x2", left + 140, contentTop + 23, 0xCCCCCC);
-            g.drawString(this.font, "z2", left + 208, contentTop + 23, 0xCCCCCC);
+            g.drawString(this.font, "z1", left + 62, contentTop + 23, 0xCCCCCC);
+            g.drawString(this.font, "x2", left + 126, contentTop + 23, 0xCCCCCC);
+            g.drawString(this.font, "z2", left + 188, contentTop + 23, 0xCCCCCC);
         }
 
         if (!statusMessage.isEmpty()) {

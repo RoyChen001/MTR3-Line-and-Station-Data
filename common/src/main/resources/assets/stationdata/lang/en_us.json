@@ -11,5 +11,19 @@
   "gui.stationdata.use_player_pos": "Use Player Pos",
   "gui.stationdata.default_no_numbering": "Note: 'default' never displays any Numbering.",
   "gui.stationdata.shape.circle": "○ Circle",
-  "gui.stationdata.shape.square": "□ Square"
+  "gui.stationdata.shape.square": "□ Square",
+  "gui.stationdata.map.title": "Select Station Areas on Map",
+  "gui.stationdata.map.pick": "Map Select",
+  "gui.stationdata.map.row_pick": "Map",
+  "gui.stationdata.map.mode_select": "Mode: Select",
+  "gui.stationdata.map.mode_pan": "Mode: Pan",
+  "gui.stationdata.map.center_station": "Station",
+  "gui.stationdata.map.center_player": "Player",
+  "gui.stationdata.map.undo": "Undo",
+  "gui.stationdata.map.clear": "Clear",
+  "gui.stationdata.map.reset": "Reset",
+  "gui.stationdata.map.confirm": "Apply",
+  "gui.stationdata.map.status_multi": "%s area(s)",
+  "gui.stationdata.map.status_replace": "Replacing #%s",
+  "gui.stationdata.map.hint": "Left-drag select · Right-drag pan · Scroll zoom · Ctrl+Z undo"
 }

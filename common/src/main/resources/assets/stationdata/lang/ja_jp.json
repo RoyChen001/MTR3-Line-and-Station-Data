@@ -11,5 +11,19 @@
   "gui.stationdata.use_player_pos": "現在座標",
   "gui.stationdata.default_no_numbering": "注意：default ではナンバリングを表示しません。",
   "gui.stationdata.shape.circle": "○ 丸形",
-  "gui.stationdata.shape.square": "□ 四角"
+  "gui.stationdata.shape.square": "□ 四角",
+  "gui.stationdata.map.title": "マップで駅範囲を選択",
+  "gui.stationdata.map.pick": "マップ選択",
+  "gui.stationdata.map.row_pick": "地図",
+  "gui.stationdata.map.mode_select": "モード: 範囲選択",
+  "gui.stationdata.map.mode_pan": "モード: 地図移動",
+  "gui.stationdata.map.center_station": "駅へ移動",
+  "gui.stationdata.map.center_player": "現在地",
+  "gui.stationdata.map.undo": "元に戻す",
+  "gui.stationdata.map.clear": "全消去",
+  "gui.stationdata.map.reset": "リセット",
+  "gui.stationdata.map.confirm": "決定",
+  "gui.stationdata.map.status_multi": "計 %s 区域",
+  "gui.stationdata.map.status_replace": "区域 #%s を再選択",
+  "gui.stationdata.map.hint": "左ドラッグで選択 · 右ドラッグで移動 · ホイールで拡縮 · Ctrl+Z で元に戻す"
 }

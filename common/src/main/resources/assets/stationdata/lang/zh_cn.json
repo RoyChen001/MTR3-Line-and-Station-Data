@@ -11,5 +11,19 @@
   "gui.stationdata.use_player_pos": "填入当前坐标",
   "gui.stationdata.default_no_numbering": "提示：default 模式永远不显示任何 Numbering。",
   "gui.stationdata.shape.circle": "○ 圆形",
-  "gui.stationdata.shape.square": "□ 方形"
+  "gui.stationdata.shape.square": "□ 方形",
+  "gui.stationdata.map.title": "地图选择车站范围",
+  "gui.stationdata.map.pick": "地图框选",
+  "gui.stationdata.map.row_pick": "地图",
+  "gui.stationdata.map.mode_select": "模式: 框选区域",
+  "gui.stationdata.map.mode_pan": "模式: 移动地图",
+  "gui.stationdata.map.center_station": "定位车站",
+  "gui.stationdata.map.center_player": "定位玩家",
+  "gui.stationdata.map.undo": "撤销",
+  "gui.stationdata.map.clear": "清空",
+  "gui.stationdata.map.reset": "还原",
+  "gui.stationdata.map.confirm": "确认",
+  "gui.stationdata.map.status_multi": "共 %s 个区域",
+  "gui.stationdata.map.status_replace": "重选区域 #%s",
+  "gui.stationdata.map.hint": "左键框选 · 右键平移地图 · 滚轮缩放 · Ctrl+Z 撤销"
 }

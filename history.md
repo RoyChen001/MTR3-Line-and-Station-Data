@@ -84,3 +84,11 @@
 
 1. 将 `StationEditorScreen` 中站号（Numbering）标签页的“形状”输入框改为圆形（`circle`）/ 方形（`square`）点击切换按钮，新建行默认圆形，保存时自动规范化为 `circle` 或 `square`。
 2. 在 `zh_cn.json`、`en_us.json`、`ja_jp.json` 中补充 `gui.stationdata.shape.circle` 与 `gui.stationdata.shape.square` 多语言词条。
+
+## 阶段 8：车站范围支持地图交互式框选
+
+1. 新增 `StationAreaMapScreen`：复用 MTR 3 原生 `WidgetMap` 渲染实时世界地形、铁轨、站台与现有车站，并在画布上叠加可视化渲染当前车站的全部多矩形（L/T 形）子区域编号与外接包围盒。
+2. 支持两类入口（位于 `StationEditorScreen`「车站范围」页）：
+   - 顶部「地图框选」按钮：进入自由多区域框选模式，支持左键连续画多个子矩形、撤销（含 `Ctrl+Z`）、清空、右键/中键随时平移、滚轮与 `+/-` 缩放、定位车站/定位玩家，以及反射不可用时自动降级到 `WidgetMap` 公开回调接口。
+   - 每行子矩形的「地图」按钮：直接定位并高亮重选该行对应的单个子矩形，支持一键还原。
+3. 在 `zh_cn.json`、`en_us.json`、`ja_jp.json` 中补充地图界面多语言词条。
