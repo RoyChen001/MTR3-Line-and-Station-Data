@@ -1,3 +1,9 @@
+loom {
+    mixin {
+        defaultRefmapName.set("stationdata-common-refmap.json")
+    }
+}
+
 dependencies {
     modImplementation "net.fabricmc:fabric-loader:${rootProject.fabric_loader_version}"
     modApi "${rootProject.architectury_id}:architectury:${rootProject.architectury_version}"
