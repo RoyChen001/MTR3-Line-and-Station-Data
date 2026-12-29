@@ -38,7 +38,7 @@
 ```powershell
 .\gradlew.bat clean test build --no-daemon --max-workers=1 --offline
 ```
-构建产物位于 `build/MTR3-Line-and-Station-Data-1.20-1.0.0.jar`（`modid` 保持为 `stationdata` 以兼容存档与下游模组）。
+构建产物位于 `build/MTR3-Line-and-Station-Data-1.20-1.0.0.jar`。
 
 ## AI 声明
 本项目在开发、问题排查、代码修改及文档编写过程中使用了 AI 辅助工具（AI-Assisted Development）。
