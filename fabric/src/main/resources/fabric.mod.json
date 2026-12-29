@@ -7,7 +7,7 @@
   "authors": [
     "StationData Contributors"
   ],
-  "license": "MIT",
+  "license": "LicenseRef-MITNC-1.1",
   "environment": "*",
   "entrypoints": {
     "main": [

@@ -1,6 +1,6 @@
 modLoader = "javafml"
 loaderVersion = "[46,)"
-license = "MIT"
+license = "LicenseRef-MITNC-1.1"
 
 [[mods]]
 modId = "stationdata"

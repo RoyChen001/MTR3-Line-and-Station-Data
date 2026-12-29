@@ -1,5 +1,7 @@
 # StationData
 
+[![License: MITNC-1.1](https://img.shields.io/badge/License-MITNC--1.1-red.svg)](https://github.com/the-shop/mitnc/blob/v1.1/LICENSE)
+
 面向 **MTR 3.x (MC 1.20 / 1.20.1, Forge + Fabric 双端合并)** 的结构化车站数据核心模组。
 
 ## 核心特性
@@ -22,3 +24,6 @@
 ```
 ## AI 声明
 本项目在开发、问题排查、代码修改及文档编写过程中使用了 AI 辅助工具（AI-Assisted Development）。
+
+## 许可证
+本项目采用 **[MIT + No Capture License (MITNC-1.1)](LICENSE)**（来源：[the-shop/mitnc](https://github.com/the-shop/mitnc)，SPDX：`LicenseRef-MITNC-1.1`）。
