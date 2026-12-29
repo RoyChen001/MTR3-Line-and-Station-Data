@@ -1,0 +1,13 @@
+{
+  "gui.stationdata.editor.title": "駅情報エディター",
+  "gui.stationdata.tab.basic": "基本情報",
+  "gui.stationdata.tab.numberings": "ナンバリング",
+  "gui.stationdata.tab.areas": "駅範囲",
+  "gui.stationdata.tab.exits": "MTR 出口",
+  "gui.stationdata.save": "保存",
+  "gui.stationdata.cancel": "キャンセル",
+  "gui.stationdata.add": "+ 追加",
+  "gui.stationdata.remove": "削除",
+  "gui.stationdata.use_player_pos": "現在座標",
+  "gui.stationdata.default_no_numbering": "注意：default ではナンバリングを表示しません。"
+}

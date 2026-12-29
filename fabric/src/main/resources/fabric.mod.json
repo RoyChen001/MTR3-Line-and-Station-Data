@@ -1,0 +1,30 @@
+{
+  "schemaVersion": 1,
+  "id": "stationdata",
+  "version": "${version}",
+  "name": "StationData",
+  "description": "Structured station data, unlimited multi-line Numbering, multi-rectangle station bounds, and unified station editor for MTR 3.",
+  "authors": [
+    "StationData Contributors"
+  ],
+  "license": "MIT",
+  "environment": "*",
+  "entrypoints": {
+    "main": [
+      "com.stationdata.fabric.StationDataFabric"
+    ],
+    "client": [
+      "com.stationdata.fabric.StationDataFabricClient"
+    ]
+  },
+  "mixins": [
+    "stationdata-common.mixins.json"
+  ],
+  "depends": {
+    "fabricloader": "*",
+    "fabric": "*",
+    "mtr": "*",
+    "architectury": ">=9",
+    "minecraft": ">=1.20 <=1.20.1"
+  }
+}

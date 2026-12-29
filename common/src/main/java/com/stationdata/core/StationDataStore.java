@@ -1,0 +1,289 @@
+package com.stationdata.core;
+
+import com.stationdata.data.LineRecord;
+import com.stationdata.data.LocalizedNames;
+import com.stationdata.data.StationArea;
+import com.stationdata.data.StationDataSnapshot;
+import com.stationdata.data.StationRecord;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.concurrent.atomic.AtomicLong;
+
+/**
+ * Server-side station & line store backed by {@code <world>/data/stationdata/{stations,lines}.json}.
+ * Pure Java (no Minecraft runtime dependency) so every deduplication, reconciliation, and persistence
+ * invariant is directly unit-testable.
+ */
+public final class StationDataStore {
+
+    public static final String STATIONS_FILE = "stations.json";
+    public static final String LINES_FILE = "lines.json";
+
+    /** Minimal snapshot of one MTR Station used during real-time reconciliation. */
+    public static final class MtrStationBrief {
+        public final long id;
+        public final String name;
+        public final StationArea mtrRect; // nullable if corners are null in MTR
+
+        public MtrStationBrief(long id, String name, StationArea mtrRect) {
+            this.id = id;
+            this.name = name == null ? "" : name;
+            this.mtrRect = mtrRect;
+        }
+    }
+
+    /** Result of reconciling one dimension's MTR stations against this store. */
+    public static final class ReconcileResult {
+        public final boolean changed;
+        public final int added;
+        public final int updated;
+        public final int removed;
+        public final StationDataSnapshot snapshot;
+
+        public ReconcileResult(boolean changed, int added, int updated, int removed, StationDataSnapshot snapshot) {
+            this.changed = changed;
+            this.added = added;
+            this.updated = updated;
+            this.removed = removed;
+            this.snapshot = snapshot;
+        }
+    }
+
+    private final Path dataDir;
+    private final AtomicLong versionCounter = new AtomicLong(0L);
+    private final Map<Long, StationRecord> stations = new LinkedHashMap<>();
+    private final Map<String, LineRecord> lines = new LinkedHashMap<>();
+    private volatile StationDataSnapshot snapshot = StationDataSnapshot.EMPTY;
+
+    public StationDataStore(Path dataDir) {
+        this.dataDir = Objects.requireNonNull(dataDir, "dataDir");
+    }
+
+    public Path dataDir() {
+        return dataDir;
+    }
+
+    public StationDataSnapshot snapshot() {
+        return snapshot;
+    }
+
+    /**
+     * Loads stations.json and lines.json from disk (creating directory/empty files if absent).
+     */
+    public synchronized StationDataSnapshot loadFromDisk() throws IOException {
+        Files.createDirectories(dataDir);
+        stations.clear();
+        lines.clear();
+
+        final Path stPath = dataDir.resolve(STATIONS_FILE);
+        if (Files.isRegularFile(stPath)) {
+            final String raw = Files.readString(stPath, StandardCharsets.UTF_8);
+            stations.putAll(StationDataSnapshot.parseStationsJson(raw));
+        }
+
+        final Path lnPath = dataDir.resolve(LINES_FILE);
+        if (Files.isRegularFile(lnPath)) {
+            final String raw = Files.readString(lnPath, StandardCharsets.UTF_8);
+            lines.putAll(StationDataSnapshot.parseLinesJson(raw));
+        }
+
+        rebuildSnapshot();
+        if (!Files.exists(stPath)) {
+            writeStationsFile();
+        }
+        if (!Files.exists(lnPath)) {
+            writeLinesFile();
+        }
+        return snapshot;
+    }
+
+    /**
+     * Real-time reconciliation against MTR's live station list for one dimension:
+     * - New MTR stationId -> auto-added (never duplicated on repeated calls).
+     * - Existing stationId -> preserves all user fields (zh/ko/ruby/numberings/interchangeGroup);
+     *   syncs external MTR rename (ja/en) or external single-rectangle corner drag.
+     * - Deleted MTR stationId (belonging to this dimension) -> removed in real time.
+     */
+    public synchronized ReconcileResult reconcileDimension(String dimension, List<MtrStationBrief> mtrStations) throws IOException {
+        final String dim = dimension == null ? "" : dimension.trim();
+        final Map<Long, MtrStationBrief> liveById = new LinkedHashMap<>();
+        if (mtrStations != null) {
+            for (MtrStationBrief brief : mtrStations) {
+                if (brief != null && brief.id != 0L) {
+                    liveById.put(brief.id, brief);
+                }
+            }
+        }
+
+        int added = 0;
+        int updated = 0;
+        int removed = 0;
+
+        // 1. Add missing stations or sync external edits on existing stations
+        for (MtrStationBrief live : liveById.values()) {
+            final StationRecord existing = stations.get(live.id);
+            if (existing == null) {
+                final LocalizedNames parsedNames = LocalizedNames.parseFromMtr(live.name);
+                final List<StationArea> initAreas = live.mtrRect != null
+                        ? List.of(live.mtrRect)
+                        : Collections.emptyList();
+                final StationRecord created = new StationRecord(
+                        live.id,
+                        dim,
+                        live.name,
+                        parsedNames,
+                        "",
+                        initAreas,
+                        Collections.emptyMap()
+                );
+                stations.put(live.id, created);
+                added++;
+            } else {
+                StationRecord next = existing;
+                boolean recordChanged = false;
+
+                // Record dimension if previously unknown
+                if (next.dimension.isEmpty() && !dim.isEmpty()) {
+                    next = next.withDimensionAndMtrName(dim, next.mtrName);
+                    recordChanged = true;
+                }
+
+                // External rename detection: MTR name changed away from both our last seen _mtrName
+                // and our canonical ja|en projection. Update ja/en only, preserving zh/ko/ruby/numberings.
+                final String expectedMtr = next.names.toMtrBilingual();
+                if (!live.name.isEmpty()
+                        && !live.name.equals(next.mtrName)
+                        && !live.name.equals(expectedMtr)) {
+                    final LocalizedNames parsed = LocalizedNames.parseFromMtr(live.name);
+                    final LocalizedNames merged = next.names.withMtrJaEn(
+                            parsed.ja.isEmpty() ? next.names.ja : parsed.ja,
+                            parsed.en.isEmpty() ? next.names.en : parsed.en
+                    );
+                    next = next.withNamesAndMtrName(merged, live.name);
+                    recordChanged = true;
+                } else if (!live.name.equals(next.mtrName)) {
+                    next = next.withDimensionAndMtrName(next.dimension, live.name);
+                    recordChanged = true;
+                }
+
+                // External corner drag on MTR dashboard:
+                // - If station has 0 areas, adopt MTR's corners.
+                // - If station has exactly 1 area and MTR corners differ, sync it.
+                // - If station has 2+ composite areas (L/T-shaped), keep composite areas intact.
+                if (live.mtrRect != null) {
+                    if (next.areas.isEmpty()) {
+                        next = next.withAreas(List.of(live.mtrRect));
+                        recordChanged = true;
+                    } else if (next.areas.size() == 1 && !next.areas.get(0).equals(live.mtrRect)) {
+                        next = next.withAreas(List.of(live.mtrRect));
+                        recordChanged = true;
+                    }
+                }
+
+                if (recordChanged) {
+                    stations.put(live.id, next);
+                    updated++;
+                }
+            }
+        }
+
+        // 2. Real-time removal for stations deleted in MTR (scoped strictly to this dimension)
+        final Set<Long> toRemove = new HashSet<>();
+        for (StationRecord rec : stations.values()) {
+            if (!liveById.containsKey(rec.stationId)) {
+                if (dim.isEmpty() || rec.dimension.isEmpty() || rec.dimension.equals(dim)) {
+                    toRemove.add(rec.stationId);
+                }
+            }
+        }
+        for (Long id : toRemove) {
+            stations.remove(id);
+            removed++;
+        }
+
+        final boolean changed = (added > 0 || updated > 0 || removed > 0);
+        if (changed) {
+            rebuildSnapshot();
+            writeStationsFile();
+        }
+        return new ReconcileResult(changed, added, updated, removed, snapshot);
+    }
+
+    /**
+     * Upserts a station record (e.g. from StationEditorScreen C2S save or /stationdata bounds)
+     * and persists stations.json immediately.
+     */
+    public synchronized StationDataSnapshot upsertStation(StationRecord record) throws IOException {
+        Objects.requireNonNull(record, "record");
+        stations.put(record.stationId, record);
+        rebuildSnapshot();
+        writeStationsFile();
+        return snapshot;
+    }
+
+    /**
+     * Removes a station record immediately when deleted in MTR.
+     */
+    public synchronized boolean removeStation(long stationId) throws IOException {
+        if (stations.remove(stationId) != null) {
+            rebuildSnapshot();
+            writeStationsFile();
+            return true;
+        }
+        return false;
+    }
+
+    public synchronized StationDataSnapshot upsertLine(LineRecord line) throws IOException {
+        Objects.requireNonNull(line, "line");
+        lines.put(line.lineKey, line);
+        rebuildSnapshot();
+        writeLinesFile();
+        return snapshot;
+    }
+
+    private void rebuildSnapshot() {
+        final long nextVer = versionCounter.incrementAndGet();
+        this.snapshot = new StationDataSnapshot(nextVer, new LinkedHashMap<>(stations), new LinkedHashMap<>(lines));
+    }
+
+    private void writeStationsFile() throws IOException {
+        writeAtomically(dataDir.resolve(STATIONS_FILE), snapshot.stationsToJson());
+    }
+
+    private void writeLinesFile() throws IOException {
+        writeAtomically(dataDir.resolve(LINES_FILE), snapshot.linesToJson());
+    }
+
+    private static void writeAtomically(Path target, String content) throws IOException {
+        Files.createDirectories(target.getParent());
+        final Path tmp = target.resolveSibling(target.getFileName() + ".tmp");
+        Files.writeString(tmp, content, StandardCharsets.UTF_8);
+        try {
+            Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+        } catch (IOException fallback) {
+            Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING);
+        }
+    }
+
+    /** Utility for building a quick list copy. */
+    public static List<StationArea> copyAreasWithAdded(List<StationArea> base, StationArea extra) {
+        final List<StationArea> out = new ArrayList<>(base == null ? Collections.emptyList() : base);
+        if (extra != null) {
+            out.add(extra);
+        }
+        return out;
+    }
+}

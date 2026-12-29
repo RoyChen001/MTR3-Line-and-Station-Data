@@ -1,0 +1,16 @@
+.gradle/
+build/
+**/build/
+run/
+**/run/
+.architectury-transformer/
+.idea/
+*.iml
+*.ipr
+*.iws
+.vscode/
+.DS_Store
+Thumbs.db
+out/
+logs/
+*.log

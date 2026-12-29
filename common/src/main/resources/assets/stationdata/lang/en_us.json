@@ -1,0 +1,13 @@
+{
+  "gui.stationdata.editor.title": "Station Editor",
+  "gui.stationdata.tab.basic": "Basic",
+  "gui.stationdata.tab.numberings": "Numberings",
+  "gui.stationdata.tab.areas": "Areas",
+  "gui.stationdata.tab.exits": "MTR Exits",
+  "gui.stationdata.save": "Save",
+  "gui.stationdata.cancel": "Cancel",
+  "gui.stationdata.add": "+ Add",
+  "gui.stationdata.remove": "Remove",
+  "gui.stationdata.use_player_pos": "Use Player Pos",
+  "gui.stationdata.default_no_numbering": "Note: 'default' never displays any Numbering."
+}
