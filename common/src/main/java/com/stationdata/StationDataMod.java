@@ -60,11 +60,12 @@ public final class StationDataMod {
             }
         });
 
-        // Lightweight safety net every 2 seconds (40 ticks) in case an external mod mutates RailwayData.stations
-        // without calling DataCache.sync() immediately.
+        // Immediate deferred sync (for newly loaded dimensions) + lightweight 2-second safety net
+        // in case an external mod mutates RailwayData.stations without calling DataCache.sync().
         Registry.registerTickEvent(server -> {
             tickCounter++;
-            if (tickCounter % 40 == 0 && !StationMtrBridge.isApplyingToMtr()) {
+            if (!StationMtrBridge.isApplyingToMtr()
+                    && (StationMtrBridge.consumePendingReconcile() || tickCounter % 40 == 0)) {
                 StationMtrBridge.reconcileAllLevels(server, false, true);
             }
         });

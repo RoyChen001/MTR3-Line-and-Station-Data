@@ -104,6 +104,34 @@ final class StationDataTest {
         assertNull(r5.snapshot.station(1002L));
         assertNotNull(r5.snapshot.station(1001L));
         assertNotNull(r5.snapshot.station(2001L));
+
+        // Manual entry without dimension MUST NOT be deleted when scanning another dimension
+        final StationRecord manualUnassigned = new StationRecord(
+                3001L, "", "品川|Shinagawa",
+                new LocalizedNames("品川", "Shinagawa", "品川", "시나가와", "しながわ"),
+                "", List.of(), Collections.emptyMap()
+        );
+        store.upsertStation(manualUnassigned);
+        store.reconcileDimension("minecraft:the_end", Collections.emptyList());
+        assertNotNull(store.snapshot().station(3001L));
+
+        // Scanning its actual dimension binds dimension and preserves it
+        store.reconcileDimension("minecraft:overworld", List.of(
+                new StationDataStore.MtrStationBrief(1001L, "渋谷新|Shibuya New", new StationArea(-10, -10, 10, 10)),
+                new StationDataStore.MtrStationBrief(3001L, "品川|Shinagawa", null)
+        ));
+        assertEquals("minecraft:overworld", store.snapshot().station(3001L).dimension);
+        assertEquals("しながわ", store.snapshot().station(3001L).names.ruby);
+
+        // Truly stale unassigned manual entry IS cleaned by pruneUnassignedMissing across all dimensions
+        store.upsertStation(new StationRecord(
+                4001L, "", "廃駅|Closed",
+                new LocalizedNames("廃駅", "Closed", "", "", ""),
+                "", List.of(), Collections.emptyMap()
+        ));
+        assertEquals(1, store.pruneUnassignedMissing(Set.of(1001L, 2001L, 3001L)));
+        assertNull(store.snapshot().station(4001L));
+        assertNotNull(store.snapshot().station(3001L));
     }
 
     @Test

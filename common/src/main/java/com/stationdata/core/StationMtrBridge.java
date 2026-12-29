@@ -20,8 +20,10 @@ import net.minecraft.util.Tuple;
 
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
@@ -29,59 +31,80 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 public final class StationMtrBridge {
 
-    private static final ThreadLocal<Boolean> APPLYING_TO_MTR = ThreadLocal.withInitial(() -> Boolean.FALSE);
+    private static final ThreadLocal<Integer> SUPPRESS_HOOK_DEPTH = ThreadLocal.withInitial(() -> 0);
     private static final Map<DataCache, ServerLevel> CACHE_TO_LEVEL = new ConcurrentHashMap<>();
     private static volatile MinecraftServer activeServer;
+    private static volatile boolean pendingReconcileAll = false;
 
     private StationMtrBridge() {
     }
 
     public static boolean isApplyingToMtr() {
-        return Boolean.TRUE.equals(APPLYING_TO_MTR.get());
+        return SUPPRESS_HOOK_DEPTH.get() > 0;
+    }
+
+    private static void enterSuppressHook() {
+        SUPPRESS_HOOK_DEPTH.set(SUPPRESS_HOOK_DEPTH.get() + 1);
+    }
+
+    private static void exitSuppressHook() {
+        final int next = SUPPRESS_HOOK_DEPTH.get() - 1;
+        SUPPRESS_HOOK_DEPTH.set(Math.max(0, next));
     }
 
     public static void attachServer(MinecraftServer server) {
         activeServer = server;
+        pendingReconcileAll = false;
         CACHE_TO_LEVEL.clear();
     }
 
     public static void detachServer() {
         activeServer = null;
+        pendingReconcileAll = false;
         CACHE_TO_LEVEL.clear();
+    }
+
+    public static boolean consumePendingReconcile() {
+        if (pendingReconcileAll) {
+            pendingReconcileAll = false;
+            return true;
+        }
+        return false;
     }
 
     /**
      * Called from {@code MixinDataCache} on {@code DataCache.sync()} tail.
      * Immediately reconciles the corresponding server dimension if MTR stations changed.
+     *
+     * <p>CRITICAL: Never call {@link RailwayData#getInstance} inside this callback!
+     * During world/dimension load, {@code DimensionDataStorage.computeIfAbsent} invokes
+     * {@code RailwayData.load() -> dataCache.sync()} BEFORE caching the {@code RailwayData}
+     * instance, so calling {@code RailwayData.getInstance()} here causes infinite recursion
+     * and {@link StackOverflowError}.
      */
     public static void onDataCacheSynced(DataCache cache) {
-        if (isApplyingToMtr()) {
+        if (cache == null || isApplyingToMtr()) {
             return;
         }
         final MinecraftServer server = activeServer;
         if (server == null || !server.isSameThread()) {
             return;
         }
-        ServerLevel level = CACHE_TO_LEVEL.get(cache);
+        final ServerLevel level = CACHE_TO_LEVEL.get(cache);
         if (level == null) {
-            for (ServerLevel candidate : server.getAllLevels()) {
-                final RailwayData rd = RailwayData.getInstance(candidate);
-                if (rd != null && rd.dataCache == cache) {
-                    CACHE_TO_LEVEL.put(cache, candidate);
-                    level = candidate;
-                    break;
-                }
-            }
+            // Unregistered server-thread DataCache (e.g. a dimension loading RailwayData for the first time).
+            // Defer registration and reconciliation safely to the next server tick after load() finishes.
+            pendingReconcileAll = true;
+            return;
         }
-        if (level != null) {
-            reconcileLevel(server, level, true);
-        }
+        reconcileLevel(server, level, true);
     }
 
     /**
-     * Initial full alignment on server start:
+     * Full alignment across all loaded dimensions:
      * 1. Reconciles all loaded dimensions against stations.json (adds missing MTR stations, removes deleted ones).
-     * 2. Injects canonical names & multi-area enclosing bounds from StationData into MTR stations.
+     * 2. Prunes any unassigned-dimension manual records that do not exist in any loaded dimension.
+     * 3. Optionally injects canonical names & multi-area enclosing bounds from StationData into MTR stations.
      */
     public static void reconcileAllLevels(MinecraftServer server, boolean injectIntoMtr, boolean broadcastClients) {
         if (server == null) {
@@ -91,22 +114,42 @@ public final class StationMtrBridge {
         if (store == null) {
             return;
         }
-        boolean anyChanged = false;
-        for (ServerLevel level : server.getAllLevels()) {
-            final RailwayData rd = RailwayData.getInstance(level);
-            if (rd != null) {
-                CACHE_TO_LEVEL.put(rd.dataCache, level);
-                if (reconcileLevelInternal(store, level, rd)) {
-                    anyChanged = true;
-                }
-                if (injectIntoMtr) {
-                    injectAllIntoLevelMtr(level, rd, store.snapshot(), broadcastClients);
+        enterSuppressHook();
+        try {
+            boolean anyChanged = false;
+            final Set<Long> allLiveIds = new HashSet<>();
+            for (ServerLevel level : server.getAllLevels()) {
+                final RailwayData rd = RailwayData.getInstance(level);
+                if (rd != null) {
+                    CACHE_TO_LEVEL.put(rd.dataCache, level);
+                    for (Station st : rd.stations) {
+                        if (st != null && st.id != 0L) {
+                            allLiveIds.add(st.id);
+                        }
+                    }
+                    if (reconcileLevelInternal(store, level, rd)) {
+                        anyChanged = true;
+                    }
+                    if (injectIntoMtr) {
+                        injectAllIntoLevelMtr(level, rd, store.snapshot(), broadcastClients);
+                    }
                 }
             }
-        }
-        StationDataRuntime.updateServerSnapshot(store.snapshot());
-        if (broadcastClients && (anyChanged || injectIntoMtr)) {
-            StationDataNetwork.broadcastSnapshot(server, store.snapshot());
+            try {
+                final int pruned = store.pruneUnassignedMissing(allLiveIds);
+                if (pruned > 0) {
+                    StationDataMod.LOGGER.info("[StationData] Pruned {} missing unassigned station(s)", pruned);
+                    anyChanged = true;
+                }
+            } catch (IOException e) {
+                StationDataMod.LOGGER.error("[StationData] Failed to prune unassigned stations: {}", e.toString());
+            }
+            StationDataRuntime.updateServerSnapshot(store.snapshot());
+            if (broadcastClients && (anyChanged || injectIntoMtr)) {
+                StationDataNetwork.broadcastSnapshot(server, store.snapshot());
+            }
+        } finally {
+            exitSuppressHook();
         }
     }
 
@@ -115,19 +158,24 @@ public final class StationMtrBridge {
         if (store == null || level == null) {
             return false;
         }
-        final RailwayData rd = RailwayData.getInstance(level);
-        if (rd == null) {
-            return false;
-        }
-        CACHE_TO_LEVEL.put(rd.dataCache, level);
-        final boolean changed = reconcileLevelInternal(store, level, rd);
-        if (changed) {
-            StationDataRuntime.updateServerSnapshot(store.snapshot());
-            if (broadcastClients && server != null) {
-                StationDataNetwork.broadcastSnapshot(server, store.snapshot());
+        enterSuppressHook();
+        try {
+            final RailwayData rd = RailwayData.getInstance(level);
+            if (rd == null) {
+                return false;
             }
+            CACHE_TO_LEVEL.put(rd.dataCache, level);
+            final boolean changed = reconcileLevelInternal(store, level, rd);
+            if (changed) {
+                StationDataRuntime.updateServerSnapshot(store.snapshot());
+                if (broadcastClients && server != null) {
+                    StationDataNetwork.broadcastSnapshot(server, store.snapshot());
+                }
+            }
+            return changed;
+        } finally {
+            exitSuppressHook();
         }
-        return changed;
     }
 
     private static boolean reconcileLevelInternal(StationDataStore store, ServerLevel level, RailwayData rd) {
@@ -167,49 +215,50 @@ public final class StationMtrBridge {
         if (server == null || record == null) {
             return false;
         }
-        ServerLevel targetLevel = null;
-        RailwayData targetRd = null;
-        Station targetStation = null;
-
-        if (preferredLevel != null) {
-            final RailwayData rd = RailwayData.getInstance(preferredLevel);
-            if (rd != null) {
-                final Station st = rd.dataCache.stationIdMap.get(record.stationId);
-                if (st != null) {
-                    targetLevel = preferredLevel;
-                    targetRd = rd;
-                    targetStation = st;
-                }
-            }
-        }
-        if (targetStation == null) {
-            for (ServerLevel lvl : server.getAllLevels()) {
-                final RailwayData rd = RailwayData.getInstance(lvl);
-                if (rd == null) continue;
-                final Station st = rd.dataCache.stationIdMap.get(record.stationId);
-                if (st != null) {
-                    targetLevel = lvl;
-                    targetRd = rd;
-                    targetStation = st;
-                    break;
-                }
-            }
-        }
-        if (targetStation == null) {
-            return false;
-        }
-
-        APPLYING_TO_MTR.set(Boolean.TRUE);
+        enterSuppressHook();
         try {
-            final ServerLevel levelRef = targetLevel;
-            final boolean changed = applySingleStationInternal(levelRef, targetStation, record, newColor, newZone, broadcastMtrPackets);
+            ServerLevel targetLevel = null;
+            RailwayData targetRd = null;
+            Station targetStation = null;
+
+            if (preferredLevel != null) {
+                final RailwayData rd = RailwayData.getInstance(preferredLevel);
+                if (rd != null) {
+                    CACHE_TO_LEVEL.put(rd.dataCache, preferredLevel);
+                    final Station st = rd.dataCache.stationIdMap.get(record.stationId);
+                    if (st != null) {
+                        targetLevel = preferredLevel;
+                        targetRd = rd;
+                        targetStation = st;
+                    }
+                }
+            }
+            if (targetStation == null) {
+                for (ServerLevel lvl : server.getAllLevels()) {
+                    final RailwayData rd = RailwayData.getInstance(lvl);
+                    if (rd == null) continue;
+                    CACHE_TO_LEVEL.put(rd.dataCache, lvl);
+                    final Station st = rd.dataCache.stationIdMap.get(record.stationId);
+                    if (st != null) {
+                        targetLevel = lvl;
+                        targetRd = rd;
+                        targetStation = st;
+                        break;
+                    }
+                }
+            }
+            if (targetStation == null) {
+                return false;
+            }
+
+            final boolean changed = applySingleStationInternal(targetLevel, targetStation, record, newColor, newZone, broadcastMtrPackets);
             if (changed) {
                 targetRd.setDirty();
                 targetRd.dataCache.sync();
             }
             return true;
         } finally {
-            APPLYING_TO_MTR.set(Boolean.FALSE);
+            exitSuppressHook();
         }
     }
 
@@ -217,7 +266,7 @@ public final class StationMtrBridge {
         if (level == null || rd == null || snapshot == null) {
             return;
         }
-        APPLYING_TO_MTR.set(Boolean.TRUE);
+        enterSuppressHook();
         try {
             boolean anyChanged = false;
             for (Station st : rd.stations) {
@@ -233,7 +282,7 @@ public final class StationMtrBridge {
                 rd.dataCache.sync();
             }
         } finally {
-            APPLYING_TO_MTR.set(Boolean.FALSE);
+            exitSuppressHook();
         }
     }
 

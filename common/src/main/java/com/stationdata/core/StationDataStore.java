@@ -200,11 +200,14 @@ public final class StationDataStore {
             }
         }
 
-        // 2. Real-time removal for stations deleted in MTR (scoped strictly to this dimension)
+        // 2. Real-time removal for stations deleted in MTR (scoped strictly to this dimension).
+        // Records without a recorded dimension are NOT pruned during single-dimension reconciliation
+        // to avoid falsely deleting manual entries belonging to another dimension; use
+        // pruneUnassignedMissing(allLiveIds) after scanning all loaded dimensions instead.
         final Set<Long> toRemove = new HashSet<>();
         for (StationRecord rec : stations.values()) {
             if (!liveById.containsKey(rec.stationId)) {
-                if (dim.isEmpty() || rec.dimension.isEmpty() || rec.dimension.equals(dim)) {
+                if (dim.isEmpty() || rec.dimension.equals(dim)) {
                     toRemove.add(rec.stationId);
                 }
             }
@@ -220,6 +223,29 @@ public final class StationDataStore {
             writeStationsFile();
         }
         return new ReconcileResult(changed, added, updated, removed, snapshot);
+    }
+
+    /**
+     * Removes records whose {@code dimension} is empty and whose {@code stationId} does not exist
+     * in any loaded dimension. Safe to call after scanning all dimensions in a server tick/startup.
+     */
+    public synchronized int pruneUnassignedMissing(Set<Long> allLiveStationIds) throws IOException {
+        final Set<Long> live = allLiveStationIds == null ? Collections.emptySet() : allLiveStationIds;
+        final Set<Long> toRemove = new HashSet<>();
+        for (StationRecord rec : stations.values()) {
+            if (rec.dimension.isEmpty() && !live.contains(rec.stationId)) {
+                toRemove.add(rec.stationId);
+            }
+        }
+        if (toRemove.isEmpty()) {
+            return 0;
+        }
+        for (Long id : toRemove) {
+            stations.remove(id);
+        }
+        rebuildSnapshot();
+        writeStationsFile();
+        return toRemove.size();
     }
 
     /**

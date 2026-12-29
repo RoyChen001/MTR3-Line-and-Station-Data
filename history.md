@@ -66,3 +66,16 @@
    - 定位 Forge 1.20.1 提示 `未能为文件 Mod File: ...StationData-1.20-1.0.0.jar 加载有效的 ResourcePackInfo` 的原因：`latest.log:201` 报 `Missing metadata in pack mod:stationdata`，检查打包产物确认 `StationData` 缺少根目录资源元数据文件 `pack.mcmeta`。
 2. 新增 `StationData/common/src/main/resources/pack.mcmeta`（`pack_format: 15`，与 MC 1.20 / 1.20.1 及 `YJCM-PIDS-Addon` 对齐），确保 Forge/Fabric 正常识别模组资源包并加载 `assets/stationdata/lang/*.json`。
 3. 按约定不自动执行构建，仅提交 Git 变更并提供构建与校验命令。
+
+## 阶段 6：进存档 `StackOverflowError` 崩溃排障与多维度并发安全加固
+
+1. 完整阅读真机崩溃后的全部 4 份日志（`crash-2026-12-29_17.24.28-server.txt`、`latest.log`、`debug.log`、`游戏崩溃前的输出.txt`）：
+   - 确认 `StationData` 全部 4 个 Mixin（`MixinMinecraftClient`、`MixinDataCache`、`MixinAreaBase`、`EditNameColorScreenBaseAccessor`）及 `YJCM-PIDS-Addon` 均在 Forge 1.20.1 + Sinytra Connector + YMTR 3.6.7.4 下零报错成功应用。
+   - 定位进存档崩溃根因：`ServerStartingEvent` 调用 `RailwayData.getInstance(level)` 首次加载维度数据时，`DimensionDataStorage.computeIfAbsent` 在将 `RailwayData` 写入缓存前调用了 `RailwayData.load() -> dataCache.sync()`，触发 `MixinDataCache -> StationMtrBridge.onDataCacheSynced()`；而 `onDataCacheSynced` 对未登记的 `DataCache` 遍历维度再次调用 `RailwayData.getInstance(candidate)`，形成无限递归导致 `StackOverflowError`。
+   - 核实日志中仍出现 `Missing metadata in pack mod:stationdata`：经 Forge `SecureJar` 实测本地 `StationData/build/StationData-1.20-1.0.0.jar` 的 `pack.mcmeta` 可正常识别，与 `YJCM-PIDS-Addon` 完全一致，判定为游戏 `mods` 目录尚未覆盖替换最新 JAR。
+2. 实施根治性修复与额外防御加固：
+   - `StationMtrBridge`：严禁在 `onDataCacheSynced` 中调用 `RailwayData.getInstance`；引入可重入深度计数器 `SUPPRESS_HOOK_DEPTH` 保护全部 `RailwayData.getInstance` / `reconcile` / `apply` 路径；对首次加载的未知服务端 `DataCache` 通过 `pendingReconcileAll` 延迟至下一个 Server tick 安全登记与同步。
+   - `StationDataMod`：在 Server tick 中即时消费 `StationMtrBridge.consumePendingReconcile()`（无需等待 40 ticks）。
+   - `StationDataStore`：修复单维度 `reconcileDimension` 在多维度存档下可能误删未指定 `dimension` 手工条目的隐患，新增 `pruneUnassignedMissing(allLiveIds)` 供全维度扫描后安全清理，并补充单元测试覆盖。
+   - `StationDataForge`：增加 `FMLEnvironment.dist == Dist.CLIENT` 守卫，确保专用服务端不触发客户端类加载。
+3. 按约定不自动执行构建，提交 Git 变更并提供重构建与覆盖替换指引。
