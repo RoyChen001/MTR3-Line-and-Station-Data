@@ -58,3 +58,11 @@
    - `YJCM-PIDS-Addon/fabric/build.gradle` → `jspids-fabric-refmap.json`
    - `YJCM-PIDS-Addon/forge/build.gradle` → `jspids-forge-refmap.json`
 3. 按用户要求不执行自动构建，保留手工构建指令由用户按需打包验证。
+
+## 阶段 5：真机启动 `ResourcePackInfo` 警告排查与修复
+
+1. 阅读重构建后的真机启动日志 `latest.log`：
+   - 确认之前的 Mixin refmap 冲突已彻底解决，`StationData` 与 `YJCM-PIDS-Addon` 均正常初始化并完成网络通道与 20 个扩展 PIDS 预设加载。
+   - 定位 Forge 1.20.1 提示 `未能为文件 Mod File: ...StationData-1.20-1.0.0.jar 加载有效的 ResourcePackInfo` 的原因：`latest.log:201` 报 `Missing metadata in pack mod:stationdata`，检查打包产物确认 `StationData` 缺少根目录资源元数据文件 `pack.mcmeta`。
+2. 新增 `StationData/common/src/main/resources/pack.mcmeta`（`pack_format: 15`，与 MC 1.20 / 1.20.1 及 `YJCM-PIDS-Addon` 对齐），确保 Forge/Fabric 正常识别模组资源包并加载 `assets/stationdata/lang/*.json`。
+3. 按约定不自动执行构建，仅提交 Git 变更并提供构建与校验命令。
