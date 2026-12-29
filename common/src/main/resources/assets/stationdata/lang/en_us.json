@@ -9,5 +9,7 @@
   "gui.stationdata.add": "+ Add",
   "gui.stationdata.remove": "Remove",
   "gui.stationdata.use_player_pos": "Use Player Pos",
-  "gui.stationdata.default_no_numbering": "Note: 'default' never displays any Numbering."
+  "gui.stationdata.default_no_numbering": "Note: 'default' never displays any Numbering.",
+  "gui.stationdata.shape.circle": "○ Circle",
+  "gui.stationdata.shape.square": "□ Square"
 }

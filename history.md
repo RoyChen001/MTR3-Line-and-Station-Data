@@ -79,3 +79,8 @@
    - `StationDataStore`：修复单维度 `reconcileDimension` 在多维度存档下可能误删未指定 `dimension` 手工条目的隐患，新增 `pruneUnassignedMissing(allLiveIds)` 供全维度扫描后安全清理，并补充单元测试覆盖。
    - `StationDataForge`：增加 `FMLEnvironment.dist == Dist.CLIENT` 守卫，确保专用服务端不触发客户端类加载。
 3. 按约定不自动执行构建，提交 Git 变更并提供重构建与覆盖替换指引。
+
+## 阶段 7：车站编辑器 UI 优化（Numbering 形状切换按钮）
+
+1. 将 `StationEditorScreen` 中站号（Numbering）标签页的“形状”输入框改为圆形（`circle`）/ 方形（`square`）点击切换按钮，新建行默认圆形，保存时自动规范化为 `circle` 或 `square`。
+2. 在 `zh_cn.json`、`en_us.json`、`ja_jp.json` 中补充 `gui.stationdata.shape.circle` 与 `gui.stationdata.shape.square` 多语言词条。

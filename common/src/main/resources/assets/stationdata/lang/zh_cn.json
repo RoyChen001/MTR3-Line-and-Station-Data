@@ -9,5 +9,7 @@
   "gui.stationdata.add": "+ 添加",
   "gui.stationdata.remove": "删除",
   "gui.stationdata.use_player_pos": "填入当前坐标",
-  "gui.stationdata.default_no_numbering": "提示：default 模式永远不显示任何 Numbering。"
+  "gui.stationdata.default_no_numbering": "提示：default 模式永远不显示任何 Numbering。",
+  "gui.stationdata.shape.circle": "○ 圆形",
+  "gui.stationdata.shape.square": "□ 方形"
 }

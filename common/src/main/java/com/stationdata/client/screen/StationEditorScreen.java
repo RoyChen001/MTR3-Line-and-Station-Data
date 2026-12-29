@@ -38,6 +38,8 @@ public final class StationEditorScreen extends Screen {
     private static final int TAB_NUMBERINGS = 1;
     private static final int TAB_AREAS = 2;
     private static final int ROWS_PER_PAGE = 5;
+    private static final String SHAPE_CIRCLE = "circle";
+    private static final String SHAPE_SQUARE = "square";
 
     private static final class MutableNumbering {
         String lineKey;
@@ -114,7 +116,7 @@ public final class StationEditorScreen extends Screen {
 
         if (existing != null) {
             for (StationNumbering n : existing.numberings.values()) {
-                editNumberings.add(new MutableNumbering(n.lineKey, n.numbering, n.shape, n.ringColor, n.bgColor));
+                editNumberings.add(new MutableNumbering(n.lineKey, n.numbering, normalizeShape(n.shape), n.ringColor, n.bgColor));
             }
             for (StationArea a : existing.areas) {
                 editAreas.add(new MutableArea(a.minX, a.minZ, a.maxX, a.maxZ));
@@ -199,7 +201,7 @@ public final class StationEditorScreen extends Screen {
         if (numberingPage < 0) numberingPage = 0;
 
         addRenderableWidget(Button.builder(Component.translatable("gui.stationdata.add"), b -> {
-            editNumberings.add(new MutableNumbering("", "", "", "", ""));
+            editNumberings.add(new MutableNumbering("", "", SHAPE_CIRCLE, "", ""));
             numberingPage = Math.max(0, (editNumberings.size() - 1) / ROWS_PER_PAGE);
             init();
         }).bounds(left, y0, 72, 18).build());
@@ -226,7 +228,10 @@ public final class StationEditorScreen extends Screen {
             final MutableNumbering item = editNumberings.get(idx);
             addBox(left, rowY, 54, item.lineKey, s -> item.lineKey = s);
             addBox(left + 58, rowY, 74, item.numbering, s -> item.numbering = s);
-            addBox(left + 136, rowY, 64, item.shape, s -> item.shape = s);
+            addRenderableWidget(Button.builder(shapeLabel(item.shape), b -> {
+                item.shape = SHAPE_SQUARE.equals(item.shape) ? SHAPE_CIRCLE : SHAPE_SQUARE;
+                b.setMessage(shapeLabel(item.shape));
+            }).bounds(left + 136, rowY, 64, 18).build());
             addBox(left + 204, rowY, 76, item.ringColor, s -> item.ringColor = s);
             addBox(left + 284, rowY, 76, item.bgColor, s -> item.bgColor = s);
             addRenderableWidget(Button.builder(Component.literal("X"), b -> {
@@ -338,7 +343,7 @@ public final class StationEditorScreen extends Screen {
                 statusMessage = "Error: Numbering value is empty for lineKey '" + key + "'.";
                 return;
             }
-            numMap.put(key, new StationNumbering(key, num, mn.shape, mn.ringColor, mn.bgColor, ""));
+            numMap.put(key, new StationNumbering(key, num, normalizeShape(mn.shape), mn.ringColor, mn.bgColor, ""));
         }
 
         final List<StationArea> areaList = new ArrayList<>();
@@ -388,6 +393,16 @@ public final class StationEditorScreen extends Screen {
 
         StationDataNetwork.sendSaveStationC2S(record, parsedColor, parsedZone);
         onClose();
+    }
+
+    private static String normalizeShape(String raw) {
+        return raw != null && SHAPE_SQUARE.equalsIgnoreCase(raw.trim()) ? SHAPE_SQUARE : SHAPE_CIRCLE;
+    }
+
+    private static Component shapeLabel(String shape) {
+        return Component.translatable(SHAPE_SQUARE.equals(normalizeShape(shape))
+                ? "gui.stationdata.shape.square"
+                : "gui.stationdata.shape.circle");
     }
 
     private static int parseHexColor(String raw, int fallback) {

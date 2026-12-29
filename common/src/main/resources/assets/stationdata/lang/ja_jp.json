@@ -9,5 +9,7 @@
   "gui.stationdata.add": "+ 追加",
   "gui.stationdata.remove": "削除",
   "gui.stationdata.use_player_pos": "現在座標",
-  "gui.stationdata.default_no_numbering": "注意：default ではナンバリングを表示しません。"
+  "gui.stationdata.default_no_numbering": "注意：default ではナンバリングを表示しません。",
+  "gui.stationdata.shape.circle": "○ 丸形",
+  "gui.stationdata.shape.square": "□ 四角"
 }
