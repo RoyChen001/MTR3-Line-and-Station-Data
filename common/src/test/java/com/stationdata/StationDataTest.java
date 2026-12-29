@@ -273,5 +273,22 @@ final class StationDataTest {
         assertEquals(diskSnap.version, decoded.version);
         assertEquals(st, decoded.station(777L));
         assertEquals("JR East", decoded.line("JY").extensions.get("operator"));
+
+        // Line rename (replaceLine) and deletion (removeLine) persistence
+        final LineRecord renamedLine = new LineRecord(
+                "JK", "JK",
+                new LocalizedNames("京浜東北線", "Keihin-Tohoku Line", "", "", ""),
+                "square", "#00B2E5", "#FFFFFF", "",
+                Set.of(101L, 102L, 103L),
+                Map.of("operator", "JR East")
+        );
+        final StationDataSnapshot afterRename = reloaded.replaceLine("JY", renamedLine);
+        assertNull(afterRename.line("JY"));
+        assertNotNull(afterRename.line("JK"));
+        assertEquals("JK", afterRename.lineForRoute(103L).lineKey);
+
+        assertTrue(reloaded.removeLine("JK"));
+        assertNull(reloaded.snapshot().line("JK"));
+        assertNull(reloaded.snapshot().lineForRoute(101L));
     }
 }

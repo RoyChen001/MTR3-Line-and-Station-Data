@@ -25,5 +25,13 @@
   "gui.stationdata.map.confirm": "Apply",
   "gui.stationdata.map.status_multi": "%s area(s)",
   "gui.stationdata.map.status_replace": "Replacing #%s",
-  "gui.stationdata.map.hint": "Left-drag select · Right-drag pan · Scroll zoom · Ctrl+Z undo"
+  "gui.stationdata.map.hint": "Left-drag select · Right-drag pan · Scroll zoom · Ctrl+Z undo",
+  "gui.stationdata.lines.title": "Line Group Editor (lines.json)",
+  "gui.stationdata.lines.open": "Lines",
+  "gui.stationdata.lines.new": "+ New Line",
+  "gui.stationdata.lines.save": "Save Line",
+  "gui.stationdata.lines.delete": "Delete Line",
+  "gui.stationdata.lines.back": "Back",
+  "gui.stationdata.lines.search_hint": "Search MTR route / type / ID...",
+  "gui.stationdata.lines.no_routes": "No matching MTR routes in this dimension"
 }

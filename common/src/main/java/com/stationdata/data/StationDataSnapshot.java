@@ -323,35 +323,73 @@ public final class StationDataSnapshot {
     private static JsonObject linesToJsonObject(Map<String, LineRecord> map) {
         final JsonObject out = new JsonObject();
         for (LineRecord line : map.values()) {
-            final JsonObject o = new JsonObject();
-            if (!line.names.isEmpty()) {
-                o.add("names", namesToJson(line.names));
-            }
-            if (!line.symbol.isEmpty()) {
-                o.addProperty("symbol", line.symbol);
-            }
-            if (!line.shape.isEmpty() || !line.ringColor.isEmpty() || !line.bgColor.isEmpty() || !line.textColor.isEmpty()) {
-                final JsonObject badge = new JsonObject();
-                if (!line.shape.isEmpty()) badge.addProperty("shape", line.shape);
-                if (!line.ringColor.isEmpty()) badge.addProperty("ringColor", line.ringColor);
-                if (!line.bgColor.isEmpty()) badge.addProperty("bgColor", line.bgColor);
-                if (!line.textColor.isEmpty()) badge.addProperty("textColor", line.textColor);
-                o.add("badge", badge);
-            }
-            final JsonArray rids = new JsonArray();
-            for (Long rid : line.routeIds) {
-                rids.add(rid);
-            }
-            o.add("routeIds", rids);
-            if (!line.extensions.isEmpty()) {
-                o.add("extensions", GSON.toJsonTree(line.extensions));
-            }
-            out.add(line.lineKey, o);
+            out.add(line.lineKey, lineToJson(line));
         }
         return out;
     }
 
+    public static JsonObject lineToJson(LineRecord line) {
+        final JsonObject o = new JsonObject();
+        if (!line.names.isEmpty()) {
+            o.add("names", namesToJson(line.names));
+        }
+        if (!line.symbol.isEmpty()) {
+            o.addProperty("symbol", line.symbol);
+        }
+        if (!line.shape.isEmpty() || !line.ringColor.isEmpty() || !line.bgColor.isEmpty() || !line.textColor.isEmpty()) {
+            final JsonObject badge = new JsonObject();
+            if (!line.shape.isEmpty()) badge.addProperty("shape", line.shape);
+            if (!line.ringColor.isEmpty()) badge.addProperty("ringColor", line.ringColor);
+            if (!line.bgColor.isEmpty()) badge.addProperty("bgColor", line.bgColor);
+            if (!line.textColor.isEmpty()) badge.addProperty("textColor", line.textColor);
+            o.add("badge", badge);
+        }
+        final JsonArray rids = new JsonArray();
+        for (Long rid : line.routeIds) {
+            rids.add(rid);
+        }
+        o.add("routeIds", rids);
+        if (!line.extensions.isEmpty()) {
+            o.add("extensions", GSON.toJsonTree(line.extensions));
+        }
+        return o;
+    }
+
     @SuppressWarnings("unchecked")
+    public static LineRecord parseLineEntry(String key, JsonObject o) {
+        final LocalizedNames names = o.has("names") && o.get("names").isJsonObject()
+                ? parseNames(o.getAsJsonObject("names"))
+                : LocalizedNames.EMPTY;
+        final String symbol = optString(o, "symbol");
+        String shape = "";
+        String ringColor = "";
+        String bgColor = "";
+        String textColor = "";
+        if (o.has("badge") && o.get("badge").isJsonObject()) {
+            final JsonObject b = o.getAsJsonObject("badge");
+            shape = optString(b, "shape");
+            ringColor = optString(b, "ringColor");
+            bgColor = optString(b, "bgColor");
+            textColor = optString(b, "textColor");
+        }
+        final Set<Long> routeIds = new LinkedHashSet<>();
+        if (o.has("routeIds") && o.get("routeIds").isJsonArray()) {
+            for (JsonElement elem : o.getAsJsonArray("routeIds")) {
+                if (elem.isJsonPrimitive()) {
+                    try {
+                        routeIds.add(elem.getAsLong());
+                    } catch (Exception ignored) {
+                    }
+                }
+            }
+        }
+        Map<String, Object> ext = Collections.emptyMap();
+        if (o.has("extensions") && o.get("extensions").isJsonObject()) {
+            ext = GSON.fromJson(o.get("extensions"), Map.class);
+        }
+        return new LineRecord(key, symbol, names, shape, ringColor, bgColor, textColor, routeIds, ext);
+    }
+
     private static Map<String, LineRecord> parseLinesObject(JsonObject obj) {
         final Map<String, LineRecord> out = new LinkedHashMap<>();
         for (Map.Entry<String, JsonElement> entry : obj.entrySet()) {
@@ -359,38 +397,7 @@ public final class StationDataSnapshot {
             if (key.startsWith("_") || StationNumbering.isDefaultKey(key) || !entry.getValue().isJsonObject()) {
                 continue;
             }
-            final JsonObject o = entry.getValue().getAsJsonObject();
-            final LocalizedNames names = o.has("names") && o.get("names").isJsonObject()
-                    ? parseNames(o.getAsJsonObject("names"))
-                    : LocalizedNames.EMPTY;
-            final String symbol = optString(o, "symbol");
-            String shape = "";
-            String ringColor = "";
-            String bgColor = "";
-            String textColor = "";
-            if (o.has("badge") && o.get("badge").isJsonObject()) {
-                final JsonObject b = o.getAsJsonObject("badge");
-                shape = optString(b, "shape");
-                ringColor = optString(b, "ringColor");
-                bgColor = optString(b, "bgColor");
-                textColor = optString(b, "textColor");
-            }
-            final Set<Long> routeIds = new LinkedHashSet<>();
-            if (o.has("routeIds") && o.get("routeIds").isJsonArray()) {
-                for (JsonElement elem : o.getAsJsonArray("routeIds")) {
-                    if (elem.isJsonPrimitive()) {
-                        try {
-                            routeIds.add(elem.getAsLong());
-                        } catch (Exception ignored) {
-                        }
-                    }
-                }
-            }
-            Map<String, Object> ext = Collections.emptyMap();
-            if (o.has("extensions") && o.get("extensions").isJsonObject()) {
-                ext = GSON.fromJson(o.get("extensions"), Map.class);
-            }
-            out.put(key, new LineRecord(key, symbol, names, shape, ringColor, bgColor, textColor, routeIds, ext));
+            out.put(key, parseLineEntry(key, entry.getValue().getAsJsonObject()));
         }
         return out;
     }

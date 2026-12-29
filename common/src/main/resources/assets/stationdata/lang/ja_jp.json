@@ -25,5 +25,13 @@
   "gui.stationdata.map.confirm": "決定",
   "gui.stationdata.map.status_multi": "計 %s 区域",
   "gui.stationdata.map.status_replace": "区域 #%s を再選択",
-  "gui.stationdata.map.hint": "左ドラッグで選択 · 右ドラッグで移動 · ホイールで拡縮 · Ctrl+Z で元に戻す"
+  "gui.stationdata.map.hint": "左ドラッグで選択 · 右ドラッグで移動 · ホイールで拡縮 · Ctrl+Z で元に戻す",
+  "gui.stationdata.lines.title": "路線グループエディター (lines.json)",
+  "gui.stationdata.lines.open": "路線設定",
+  "gui.stationdata.lines.new": "+ 新規路線",
+  "gui.stationdata.lines.save": "路線を保存",
+  "gui.stationdata.lines.delete": "路線を削除",
+  "gui.stationdata.lines.back": "戻る",
+  "gui.stationdata.lines.search_hint": "MTR 路線名 / 種別 / ID を検索...",
+  "gui.stationdata.lines.no_routes": "一致する MTR 路線が見つかりません"
 }

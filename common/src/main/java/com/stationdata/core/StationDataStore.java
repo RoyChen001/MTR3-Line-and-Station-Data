@@ -280,6 +280,35 @@ public final class StationDataStore {
         return snapshot;
     }
 
+    /**
+     * Replaces/renames a line record (removing {@code oldLineKey} if renamed) and persists lines.json.
+     */
+    public synchronized StationDataSnapshot replaceLine(String oldLineKey, LineRecord line) throws IOException {
+        Objects.requireNonNull(line, "line");
+        if (oldLineKey != null && !oldLineKey.isBlank() && !oldLineKey.equals(line.lineKey)) {
+            lines.remove(oldLineKey.trim());
+        }
+        lines.put(line.lineKey, line);
+        rebuildSnapshot();
+        writeLinesFile();
+        return snapshot;
+    }
+
+    /**
+     * Removes a line record by key and persists lines.json.
+     */
+    public synchronized boolean removeLine(String lineKey) throws IOException {
+        if (lineKey == null || lineKey.isBlank()) {
+            return false;
+        }
+        if (lines.remove(lineKey.trim()) != null) {
+            rebuildSnapshot();
+            writeLinesFile();
+            return true;
+        }
+        return false;
+    }
+
     private void rebuildSnapshot() {
         final long nextVer = versionCounter.incrementAndGet();
         this.snapshot = new StationDataSnapshot(nextVer, new LinkedHashMap<>(stations), new LinkedHashMap<>(lines));

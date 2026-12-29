@@ -2,11 +2,13 @@ package com.stationdata.command;
 
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.LongArgumentType;
+import com.mojang.brigadier.arguments.StringArgumentType;
 import com.stationdata.core.StationDataNetwork;
 import com.stationdata.core.StationDataRuntime;
 import com.stationdata.core.StationDataStore;
 import com.stationdata.core.StationMtrBridge;
 import com.stationdata.data.LineRecord;
+import com.stationdata.data.LocalizedNames;
 import com.stationdata.data.StationArea;
 import com.stationdata.data.StationDataSnapshot;
 import com.stationdata.data.StationNumbering;
@@ -21,7 +23,9 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 
 import java.util.Collections;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 
 /**
  * In-game management commands under {@code /stationdata}.
@@ -90,6 +94,36 @@ public final class StationDataCommands {
                                         .executes(ctx -> clearBounds(
                                                 ctx.getSource(),
                                                 LongArgumentType.getLong(ctx, "stationId"))))))
+                .then(Commands.literal("lines")
+                        .executes(ctx -> {
+                            final ServerPlayer player = ctx.getSource().getPlayerOrException();
+                            StationDataNetwork.sendOpenLinesEditorS2C(player);
+                            return 1;
+                        }))
+                .then(Commands.literal("line")
+                        .then(Commands.literal("list")
+                                .executes(ctx -> listLines(ctx.getSource())))
+                        .then(Commands.literal("bind")
+                                .then(Commands.argument("lineKey", StringArgumentType.word())
+                                        .then(Commands.argument("routeId", LongArgumentType.longArg())
+                                                .executes(ctx -> bindRoute(
+                                                        ctx.getSource(),
+                                                        StringArgumentType.getString(ctx, "lineKey"),
+                                                        LongArgumentType.getLong(ctx, "routeId"),
+                                                        true)))))
+                        .then(Commands.literal("unbind")
+                                .then(Commands.argument("lineKey", StringArgumentType.word())
+                                        .then(Commands.argument("routeId", LongArgumentType.longArg())
+                                                .executes(ctx -> bindRoute(
+                                                        ctx.getSource(),
+                                                        StringArgumentType.getString(ctx, "lineKey"),
+                                                        LongArgumentType.getLong(ctx, "routeId"),
+                                                        false)))))
+                        .then(Commands.literal("delete")
+                                .then(Commands.argument("lineKey", StringArgumentType.word())
+                                        .executes(ctx -> deleteLine(
+                                                ctx.getSource(),
+                                                StringArgumentType.getString(ctx, "lineKey"))))))
                 .then(Commands.literal("inspect")
                         .then(Commands.literal("station")
                                 .then(Commands.argument("stationId", LongArgumentType.longArg())
@@ -200,5 +234,84 @@ public final class StationDataCommands {
                         + " symbol=" + line.symbol + " names=" + line.names
                         + " | stationNumberings=[" + matched + "]"), false);
         return 1;
+    }
+
+    private static int listLines(CommandSourceStack src) {
+        final StationDataSnapshot snap = StationDataRuntime.readSnapshot();
+        if (snap.lines.isEmpty()) {
+            src.sendSuccess(() -> Component.literal("[StationData] No lines defined yet. Use /stationdata lines to open the editor."), false);
+            return 1;
+        }
+        final StringBuilder sb = new StringBuilder("[StationData] Lines (" + snap.lines.size() + "):");
+        for (LineRecord line : snap.lines.values()) {
+            sb.append("\n  - ").append(line.lineKey)
+                    .append(" (").append(line.names.toMtrBilingual()).append(")")
+                    .append(" routes=").append(line.routeIds.size());
+        }
+        src.sendSuccess(() -> Component.literal(sb.toString()), false);
+        return 1;
+    }
+
+    private static int bindRoute(CommandSourceStack src, String rawKey, long routeId, boolean add) {
+        final StationDataStore store = StationDataRuntime.serverStore();
+        if (store == null) {
+            src.sendFailure(Component.literal("[StationData] Store not initialized."));
+            return 0;
+        }
+        final String key = rawKey == null ? "" : rawKey.trim();
+        if (StationNumbering.isDefaultKey(key)) {
+            src.sendFailure(Component.literal("[StationData] 'default' cannot be used as a lineKey."));
+            return 0;
+        }
+        final LineRecord existing = store.snapshot().line(key);
+        if (!add && existing == null) {
+            src.sendFailure(Component.literal("[StationData] Unknown lineKey: " + key));
+            return 0;
+        }
+        final Set<Long> nextRoutes = new LinkedHashSet<>(existing != null ? existing.routeIds : Collections.emptySet());
+        if (add) {
+            nextRoutes.add(routeId);
+        } else {
+            nextRoutes.remove(routeId);
+        }
+        final LineRecord updated = existing != null
+                ? new LineRecord(existing.lineKey, existing.symbol, existing.names, existing.shape,
+                        existing.ringColor, existing.bgColor, existing.textColor, nextRoutes, existing.extensions)
+                : new LineRecord(key, key, LocalizedNames.EMPTY, "circle", "", "", "", nextRoutes, Collections.emptyMap());
+        try {
+            final StationDataSnapshot snap = store.upsertLine(updated);
+            StationDataRuntime.updateServerSnapshot(snap);
+            StationDataNetwork.broadcastSnapshot(src.getServer(), snap);
+            src.sendSuccess(() -> Component.literal(
+                    "[StationData] " + (add ? "Bound" : "Unbound") + " route " + routeId
+                            + (add ? " -> " : " from ") + key + " (total routes=" + updated.routeIds.size() + ")."), true);
+            return 1;
+        } catch (Exception e) {
+            src.sendFailure(Component.literal("[StationData] Failed to update line: " + e.getMessage()));
+            return 0;
+        }
+    }
+
+    private static int deleteLine(CommandSourceStack src, String rawKey) {
+        final StationDataStore store = StationDataRuntime.serverStore();
+        if (store == null) {
+            src.sendFailure(Component.literal("[StationData] Store not initialized."));
+            return 0;
+        }
+        final String key = rawKey == null ? "" : rawKey.trim();
+        try {
+            if (!store.removeLine(key)) {
+                src.sendFailure(Component.literal("[StationData] Unknown lineKey: " + key));
+                return 0;
+            }
+            final StationDataSnapshot snap = store.snapshot();
+            StationDataRuntime.updateServerSnapshot(snap);
+            StationDataNetwork.broadcastSnapshot(src.getServer(), snap);
+            src.sendSuccess(() -> Component.literal("[StationData] Deleted line '" + key + "'."), true);
+            return 1;
+        } catch (Exception e) {
+            src.sendFailure(Component.literal("[StationData] Failed to delete line: " + e.getMessage()));
+            return 0;
+        }
     }
 }

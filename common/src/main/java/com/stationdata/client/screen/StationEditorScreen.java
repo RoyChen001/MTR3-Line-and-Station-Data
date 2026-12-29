@@ -206,6 +206,10 @@ public final class StationEditorScreen extends Screen {
             init();
         }).bounds(left, y0, 72, 18).build());
 
+        addRenderableWidget(Button.builder(Component.translatable("gui.stationdata.lines.open"), b ->
+                Minecraft.getInstance().setScreen(new LineManagerScreen(this)))
+                .bounds(left + 76, y0, 72, 18).build());
+
         if (totalPages > 1) {
             final Button prev = addRenderableWidget(Button.builder(Component.literal("<"), b -> {
                 numberingPage = Math.max(0, numberingPage - 1);
@@ -492,7 +496,7 @@ public final class StationEditorScreen extends Screen {
             g.drawString(this.font, "MTR 基础注入预览: " + previewNames.toMtrBilingual(), left, contentTop + 112, 0x99E6FF);
             g.drawString(this.font, Component.translatable("gui.stationdata.default_no_numbering"), left, contentTop + 128, 0xFFCC66);
         } else if (activeTab == TAB_NUMBERINGS) {
-            g.drawString(this.font, Component.translatable("gui.stationdata.default_no_numbering"), left + 80, contentTop + 5, 0xFFCC66);
+            g.drawString(this.font, Component.translatable("gui.stationdata.default_no_numbering"), left + 154, contentTop + 5, 0xFFCC66);
             g.drawString(this.font, "线路键", left, contentTop + 23, 0xCCCCCC);
             g.drawString(this.font, "Numbering", left + 58, contentTop + 23, 0xCCCCCC);
             g.drawString(this.font, "形状", left + 136, contentTop + 23, 0xCCCCCC);

@@ -9,7 +9,8 @@
   ],
   "client": [
     "EditNameColorScreenBaseAccessor",
-    "MixinMinecraftClient"
+    "MixinMinecraftClient",
+    "MixinWidgetMap"
   ],
   "injectors": {
     "defaultRequire": 1

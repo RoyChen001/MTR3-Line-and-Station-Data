@@ -28,6 +28,14 @@ public final class StationDataMod {
                 StationDataPackets.PACKET_SAVE_STATION_C2S,
                 StationDataNetwork::receiveSaveStationC2S
         );
+        Registry.registerNetworkReceiver(
+                StationDataPackets.PACKET_SAVE_LINE_C2S,
+                StationDataNetwork::receiveSaveLineC2S
+        );
+        Registry.registerNetworkReceiver(
+                StationDataPackets.PACKET_DELETE_LINE_C2S,
+                StationDataNetwork::receiveDeleteLineC2S
+        );
 
         CommandRegistrationEvent.EVENT.register((dispatcher, registryAccess, selection) ->
                 StationDataCommands.register(dispatcher));

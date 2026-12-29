@@ -14,6 +14,8 @@
 
 ## 常用指令
 - `/stationdata edit <stationId>` — 打开指定车站的统一编辑界面
+- `/stationdata lines` — 打开游戏内线路分组编辑器（可视化管理 `lines.json` 与多路线归组）
+- `/stationdata line list|bind|unbind|delete ...` — 快捷查看、绑定/解绑 `routeId` 或删除线路分组
 - `/stationdata reload` — 热重载外部手动修改的 `stations.json` / `lines.json` 并同步客户端
 - `/stationdata bounds set|add|clear <stationId> ...` — 精确增改/清除车站子矩形范围
 - `/stationdata inspect station <stationId>` / `route <routeId>` — 查看结构化输出与 Numbering 解析结果

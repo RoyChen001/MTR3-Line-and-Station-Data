@@ -1,5 +1,6 @@
 package com.stationdata;
 
+import com.stationdata.client.screen.LineManagerScreen;
 import com.stationdata.client.screen.StationEditorScreen;
 import com.stationdata.core.StationDataNetwork;
 import com.stationdata.core.StationDataRuntime;
@@ -49,6 +50,12 @@ public final class StationDataClient {
                     Minecraft.getInstance().setScreen(new StationEditorScreen(st, null));
                 }
             });
+        });
+
+        RegistryClient.registerNetworkReceiver(StationDataPackets.PACKET_OPEN_LINES_EDITOR_S2C, packet -> {
+            packet.readBoolean();
+            Minecraft.getInstance().execute(() ->
+                    Minecraft.getInstance().setScreen(new LineManagerScreen(null)));
         });
     }
 }

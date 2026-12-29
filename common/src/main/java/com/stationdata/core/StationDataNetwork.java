@@ -4,7 +4,9 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.stationdata.StationDataMod;
 import com.stationdata.StationDataPackets;
+import com.stationdata.data.LineRecord;
 import com.stationdata.data.StationDataSnapshot;
+import com.stationdata.data.StationNumbering;
 import com.stationdata.data.StationRecord;
 import io.netty.buffer.Unpooled;
 import mtr.Registry;
@@ -62,6 +64,88 @@ public final class StationDataNetwork {
         final FriendlyByteBuf buf = new FriendlyByteBuf(Unpooled.buffer(8));
         buf.writeLong(stationId);
         Registry.sendToPlayer(player, StationDataPackets.PACKET_OPEN_EDITOR_S2C, buf);
+    }
+
+    public static void sendOpenLinesEditorS2C(ServerPlayer player) {
+        if (player == null) {
+            return;
+        }
+        final FriendlyByteBuf buf = new FriendlyByteBuf(Unpooled.buffer(1));
+        buf.writeBoolean(true);
+        Registry.sendToPlayer(player, StationDataPackets.PACKET_OPEN_LINES_EDITOR_S2C, buf);
+    }
+
+    public static void sendSaveLineC2S(String oldLineKey, LineRecord record) {
+        final JsonObject payload = new JsonObject();
+        payload.addProperty("oldLineKey", oldLineKey == null ? "" : oldLineKey.trim());
+        payload.addProperty("lineKey", record.lineKey);
+        payload.add("line", StationDataSnapshot.lineToJson(record));
+        final byte[] gz = gzip(StationDataSnapshot.GSON.toJson(payload));
+        final FriendlyByteBuf buf = new FriendlyByteBuf(Unpooled.buffer(gz.length + 8));
+        buf.writeByteArray(gz);
+        RegistryClient.sendToServer(StationDataPackets.PACKET_SAVE_LINE_C2S, buf);
+    }
+
+    public static void sendDeleteLineC2S(String lineKey) {
+        final FriendlyByteBuf buf = new FriendlyByteBuf(Unpooled.buffer(32));
+        buf.writeUtf(lineKey == null ? "" : lineKey.trim());
+        RegistryClient.sendToServer(StationDataPackets.PACKET_DELETE_LINE_C2S, buf);
+    }
+
+    public static void receiveSaveLineC2S(MinecraftServer server, ServerPlayer player, FriendlyByteBuf packet) {
+        final byte[] compressed = packet.readByteArray(MAX_COMPRESSED_BYTES);
+        server.execute(() -> {
+            if (RailwayData.hasNoPermission(player)) {
+                player.displayClientMessage(Component.literal("[StationData] No permission to edit lines."), false);
+                return;
+            }
+            final StationDataStore store = StationDataRuntime.serverStore();
+            if (store == null) {
+                return;
+            }
+            try {
+                final String raw = gunzip(compressed);
+                final JsonObject payload = JsonParser.parseString(raw).getAsJsonObject();
+                final String oldKey = payload.has("oldLineKey") ? payload.get("oldLineKey").getAsString().trim() : "";
+                final String lineKey = payload.get("lineKey").getAsString().trim();
+                if (StationNumbering.isDefaultKey(lineKey)) {
+                    player.displayClientMessage(Component.literal("[StationData] 'default' cannot be used as a lineKey."), false);
+                    return;
+                }
+                final JsonObject lineObj = payload.getAsJsonObject("line");
+                final LineRecord parsed = StationDataSnapshot.parseLineEntry(lineKey, lineObj);
+                final StationDataSnapshot next = store.replaceLine(oldKey, parsed);
+                StationDataRuntime.updateServerSnapshot(next);
+                broadcastSnapshot(server, next);
+            } catch (Exception e) {
+                StationDataMod.LOGGER.error("[StationData] Failed to save line from {}: {}",
+                        player.getName().getString(), e.toString());
+            }
+        });
+    }
+
+    public static void receiveDeleteLineC2S(MinecraftServer server, ServerPlayer player, FriendlyByteBuf packet) {
+        final String lineKey = packet.readUtf(128).trim();
+        server.execute(() -> {
+            if (RailwayData.hasNoPermission(player)) {
+                player.displayClientMessage(Component.literal("[StationData] No permission to edit lines."), false);
+                return;
+            }
+            final StationDataStore store = StationDataRuntime.serverStore();
+            if (store == null || lineKey.isEmpty()) {
+                return;
+            }
+            try {
+                if (store.removeLine(lineKey)) {
+                    final StationDataSnapshot next = store.snapshot();
+                    StationDataRuntime.updateServerSnapshot(next);
+                    broadcastSnapshot(server, next);
+                }
+            } catch (Exception e) {
+                StationDataMod.LOGGER.error("[StationData] Failed to delete line '{}' from {}: {}",
+                        lineKey, player.getName().getString(), e.toString());
+            }
+        });
     }
 
     public static void sendSaveStationC2S(StationRecord record, int color, int zone) {

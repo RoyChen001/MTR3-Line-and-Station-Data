@@ -25,5 +25,13 @@
   "gui.stationdata.map.confirm": "确认",
   "gui.stationdata.map.status_multi": "共 %s 个区域",
   "gui.stationdata.map.status_replace": "重选区域 #%s",
-  "gui.stationdata.map.hint": "左键框选 · 右键平移地图 · 滚轮缩放 · Ctrl+Z 撤销"
+  "gui.stationdata.map.hint": "左键框选 · 右键平移地图 · 滚轮缩放 · Ctrl+Z 撤销",
+  "gui.stationdata.lines.title": "线路分组编辑器 (lines.json)",
+  "gui.stationdata.lines.open": "线路分组",
+  "gui.stationdata.lines.new": "+ 新建线路",
+  "gui.stationdata.lines.save": "保存线路",
+  "gui.stationdata.lines.delete": "删除线路",
+  "gui.stationdata.lines.back": "返回",
+  "gui.stationdata.lines.search_hint": "搜索 MTR 路线 / 种别 / ID...",
+  "gui.stationdata.lines.no_routes": "当前维度未找到匹配的 MTR 路线"
 }
