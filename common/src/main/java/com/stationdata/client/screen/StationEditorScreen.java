@@ -430,7 +430,6 @@ public final class StationEditorScreen extends Screen {
 
     private void openAreaMapPicker(int replaceIndex) {
         final List<StationArea> parsed = new ArrayList<>(editAreas.size());
-        int mappedReplaceIdx = -1;
         for (int i = 0; i < editAreas.size(); i++) {
             final MutableArea ma = editAreas.get(i);
             try {
@@ -440,28 +439,18 @@ public final class StationEditorScreen extends Screen {
                 final int x2 = Integer.parseInt(ma.x2.trim());
                 final int y2 = parseIntOrDefault(ma.y2, StationArea.DEFAULT_MAX_Y);
                 final int z2 = Integer.parseInt(ma.z2.trim());
-                if (i == replaceIndex) mappedReplaceIdx = parsed.size();
                 parsed.add(new StationArea(x1, y1, z1, x2, y2, z2));
             } catch (NumberFormatException ignored) {
-                if (i == replaceIndex) {
-                    statusMessage = Component.translatable("gui.stationdata.error.invalid_row_coords").getString();
-                    return;
-                }
+                statusMessage = Component.translatable("gui.stationdata.error.invalid_row_coords").getString();
+                return;
             }
         }
+        final int mappedReplaceIdx = (replaceIndex >= 0 && replaceIndex < parsed.size()) ? replaceIndex : -1;
         statusMessage = "";
         Minecraft.getInstance().setScreen(new StationAreaMapScreen(this, station, parsed, mappedReplaceIdx, updated -> {
             final List<MutableArea> nextList = new ArrayList<>(updated.size());
-            for (int i = 0; i < updated.size(); i++) {
-                final StationArea a = updated.get(i);
-                // Preserve existing Y bounds if editing an existing slot
-                int y1 = a.minY;
-                int y2 = a.maxY;
-                if (i < parsed.size()) {
-                    y1 = parsed.get(i).minY;
-                    y2 = parsed.get(i).maxY;
-                }
-                nextList.add(new MutableArea(a.minX, y1, a.minZ, a.maxX, y2, a.maxZ));
+            for (StationArea a : updated) {
+                nextList.add(new MutableArea(a.minX, a.minY, a.minZ, a.maxX, a.maxY, a.maxZ));
             }
             editAreas.clear();
             editAreas.addAll(nextList);

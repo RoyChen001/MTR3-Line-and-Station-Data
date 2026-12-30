@@ -291,7 +291,10 @@ public final class StationAreaMapScreen extends Screen {
             return;
         }
         if (replaceIndex >= 0 && replaceIndex < workingAreas.size()) {
-            workingAreas.set(replaceIndex, area);
+            final StationArea base = originalReplacedArea != null ? originalReplacedArea : workingAreas.get(replaceIndex);
+            workingAreas.set(replaceIndex, new StationArea(
+                    area.minX, base.minY, area.minZ,
+                    area.maxX, base.maxY, area.maxZ));
         } else {
             pushUndo();
             workingAreas.add(area);
