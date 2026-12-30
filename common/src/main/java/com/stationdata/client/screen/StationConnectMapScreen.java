@@ -389,7 +389,9 @@ public final class StationConnectMapScreen extends Screen {
         // Title & hovered station label
         g.drawString(this.font, clipByWidth(this.title.getString(), SIDEBAR_W - 8), 6, 8, 0xFFFFFF);
         if (hovered != null) {
-            final String status = selectedIds.contains(hovered.stationId) ? " [已关联]" : " [点击关联]";
+            final String status = Component.translatable(selectedIds.contains(hovered.stationId)
+                    ? "gui.stationdata.connect.status_linked"
+                    : "gui.stationdata.connect.status_click").getString();
             final int maxW = Math.max(40, (this.width - 178) - mapX);
             g.drawString(this.font, clipByWidth(hovered.name + status, maxW), mapX, 8, 0x66FF99);
         }
@@ -405,7 +407,7 @@ public final class StationConnectMapScreen extends Screen {
             g.drawString(this.font, clipByWidth(label, labelMaxW), 6, rowY, 0xEEEEEE);
             rowY += 18;
         }
-        g.drawString(this.font, "已关联 " + selectedIds.size() + " 站", 6, this.height - 20, 0x66FF99);
+        g.drawString(this.font, Component.translatable("gui.stationdata.connect.count", selectedIds.size()), 6, this.height - 20, 0x66FF99);
 
         super.render(g, mouseX, mouseY, partialTick);
     }

@@ -195,7 +195,8 @@ public final class ServiceStopsScreen extends Screen {
             if (dataIdx >= 0 && dataIdx < filteredEntries.size()) {
                 final StopEntry e = filteredEntries.get(dataIdx);
                 final boolean calls = selectedStationIds.contains(e.stationId);
-                final String label = (calls ? "[✓ 停] " : "[  过] ") + e.orderNum + ". " + e.name;
+                final String label = Component.translatable(calls ? "gui.stationdata.stop.calls" : "gui.stationdata.stop.pass").getString()
+                        + e.orderNum + ". " + e.name;
                 btn.setMessage(Component.literal(clipByWidth(label, btn.getWidth() - 10)));
                 btn.visible = true;
                 btn.active = true;

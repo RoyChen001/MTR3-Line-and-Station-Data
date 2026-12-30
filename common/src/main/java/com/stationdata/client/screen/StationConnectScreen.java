@@ -283,7 +283,7 @@ public final class StationConnectScreen extends Screen {
             if (dataIdx >= 0 && dataIdx < filteredCandidates.size()) {
                 final Candidate c = filteredCandidates.get(dataIdx);
                 final boolean checked = selectedIds.contains(c.stationId);
-                final String tag = c.adjacent ? "[相邻] " : "";
+                final String tag = c.adjacent ? Component.translatable("gui.stationdata.connect.adjacent_tag").getString() : "";
                 final String dist = c.distance >= 0 ? (" (" + c.distance + "m)") : "";
                 final String label = (checked ? "[✓] " : "[ ] ") + tag + c.name + dist;
                 btn.setMessage(Component.literal(clipByWidth(label, btn.getWidth() - 10)));

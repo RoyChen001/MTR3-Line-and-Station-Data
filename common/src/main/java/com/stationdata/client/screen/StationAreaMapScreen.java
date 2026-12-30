@@ -469,7 +469,7 @@ public final class StationAreaMapScreen extends Screen {
         if (dragPreview != null) {
             final int w = dragPreview.maxX - dragPreview.minX + 1;
             final int h = dragPreview.maxZ - dragPreview.minZ + 1;
-            final String sel = String.format("框选: (%d, %d) -> (%d, %d)  [%d × %d]",
+            final Component sel = Component.translatable("gui.stationdata.map.drag_preview",
                     dragPreview.minX, dragPreview.minZ, dragPreview.maxX, dragPreview.maxZ, w, h);
             g.drawString(this.font, sel, 8, textY1, 0xFFFFE044);
         } else if (vp != null && inMap(mouseX, mouseY)) {

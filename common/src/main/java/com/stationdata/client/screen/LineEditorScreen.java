@@ -172,7 +172,7 @@ public final class LineEditorScreen extends Screen {
         String displayTitle() {
             final LocalizedNames ln = new LocalizedNames(nameJa, nameEn, nameZh, nameKo, "");
             final String p = ln.primaryDisplay();
-            return p.isEmpty() ? "(未命名种别)" : p;
+            return p.isEmpty() ? Component.translatable("gui.stationdata.label.unnamed_service").getString() : p;
         }
 
         LineService toImmutable(List<MutableStop> mainStops) {
@@ -639,7 +639,7 @@ public final class LineEditorScreen extends Screen {
                         final long defUp = plats.size() > 1 ? plats.get(1).id : 0L;
                         editStops.add(new MutableStop(cand.stationId, defDown, defUp));
                         selectedStopIdx = editStops.size() - 1;
-                        statusMessage = "已添加车站: " + cand.label + " (共 " + editStops.size() + " 站)";
+                        statusMessage = Component.translatable("gui.stationdata.status.station_added", cand.label, editStops.size()).getString();
                         statusIsError = false;
                     }
                 }).bounds(rx, py, rw, 18).build());
@@ -749,12 +749,15 @@ public final class LineEditorScreen extends Screen {
 
     private void initDirectionColumn(int x, int w, int y0, int contentBottom, MutableStop stop, boolean isUp) {
         final long currentDef = isUp ? stop.upPlatformId : stop.downPlatformId;
-        final String defText = "默认: " + LineMapPickerScreen.formatPlatformWithLength(currentDef);
+        final String defText = Component.translatable("gui.stationdata.label.default_platform",
+                LineMapPickerScreen.formatPlatformWithLength(currentDef)).getString();
         addRenderableWidget(Button.builder(Component.literal(clipByWidth(defText, w - 8)), b -> {
             final long next = nextPlatformId(stop.stationId, isUp ? stop.upPlatformId : stop.downPlatformId);
             if (isUp) stop.upPlatformId = next;
             else stop.downPlatformId = next;
-            b.setMessage(Component.literal(clipByWidth("默认: " + LineMapPickerScreen.formatPlatformWithLength(next), w - 8)));
+            b.setMessage(Component.literal(clipByWidth(
+                    Component.translatable("gui.stationdata.label.default_platform",
+                            LineMapPickerScreen.formatPlatformWithLength(next)).getString(), w - 8)));
         }).bounds(x, y0, w, 18).build());
 
         final List<MutableCarOverride> overrides = isUp ? stop.upByCars : stop.downByCars;
@@ -983,19 +986,22 @@ public final class LineEditorScreen extends Screen {
         // MTR toggles row
         final int togY = y0 + 88;
         final int togW = (formW - 12) / 4;
-        addRenderableWidget(Button.builder(Component.literal((svc.isLightRailRoute ? "✓" : "×") + " 轻轨"), b -> {
+        final String lrText = Component.translatable("gui.stationdata.toggle.light_rail").getString();
+        addRenderableWidget(Button.builder(Component.literal((svc.isLightRailRoute ? "✓" : "×") + " " + lrText), b -> {
             svc.isLightRailRoute = !svc.isLightRailRoute;
-            b.setMessage(Component.literal((svc.isLightRailRoute ? "✓" : "×") + " 轻轨"));
+            b.setMessage(Component.literal((svc.isLightRailRoute ? "✓" : "×") + " " + lrText));
         }).bounds(formX, togY, togW, 18).build());
 
-        addRenderableWidget(Button.builder(Component.literal((svc.isHidden ? "✓" : "×") + " 隐藏"), b -> {
+        final String hidText = Component.translatable("gui.stationdata.toggle.hidden").getString();
+        addRenderableWidget(Button.builder(Component.literal((svc.isHidden ? "✓" : "×") + " " + hidText), b -> {
             svc.isHidden = !svc.isHidden;
-            b.setMessage(Component.literal((svc.isHidden ? "✓" : "×") + " 隐藏"));
+            b.setMessage(Component.literal((svc.isHidden ? "✓" : "×") + " " + hidText));
         }).bounds(formX + togW + 4, togY, togW, 18).build());
 
-        addRenderableWidget(Button.builder(Component.literal((svc.disableNextStationAnnouncements ? "✓" : "×") + " 禁报站"), b -> {
+        final String muteText = Component.translatable("gui.stationdata.toggle.no_announce").getString();
+        addRenderableWidget(Button.builder(Component.literal((svc.disableNextStationAnnouncements ? "✓" : "×") + " " + muteText), b -> {
             svc.disableNextStationAnnouncements = !svc.disableNextStationAnnouncements;
-            b.setMessage(Component.literal((svc.disableNextStationAnnouncements ? "✓" : "×") + " 禁报站"));
+            b.setMessage(Component.literal((svc.disableNextStationAnnouncements ? "✓" : "×") + " " + muteText));
         }).bounds(formX + (togW + 4) * 2, togY, togW, 18).build());
 
         addRenderableWidget(Button.builder(Component.literal(circularLabel(svc.circularState)), b -> {
@@ -1061,13 +1067,13 @@ public final class LineEditorScreen extends Screen {
     private void saveCurrentLine() {
         final String numKey = valNumbering == null ? "" : valNumbering.trim();
         if (!numKey.isEmpty() && StationNumbering.isDefaultKey(numKey)) {
-            statusMessage = "错误：default 不能作为线路代号。";
+            statusMessage = Component.translatable("gui.stationdata.error.default_code_forbidden").getString();
             statusIsError = true;
             return;
         }
         final LocalizedNames names = new LocalizedNames(valJa, valEn, valZh, valKo, "");
         if (names.isEmpty()) {
-            statusMessage = "错误：请至少填写一种语言的线路名称（日/英/中/韩任意一种）。";
+            statusMessage = Component.translatable("gui.stationdata.error.line_name_required").getString();
             statusIsError = true;
             return;
         }
@@ -1102,7 +1108,7 @@ public final class LineEditorScreen extends Screen {
         selectedLineId = lineId;
 
         StationDataNetwork.sendSaveLineC2S(oldId, record, true);
-        statusMessage = "已保存并同步到 MTR (" + record.services.size() + " 个种别 / " + record.stops.size() + " 站)";
+        statusMessage = Component.translatable("gui.stationdata.status.line_saved", record.services.size(), record.stops.size()).getString();
         statusIsError = false;
         init();
     }
@@ -1119,7 +1125,7 @@ public final class LineEditorScreen extends Screen {
         } else {
             startNewLine();
         }
-        statusMessage = "已删除线路";
+        statusMessage = Component.translatable("gui.stationdata.status.line_deleted").getString();
         statusIsError = false;
         init();
     }
@@ -1207,9 +1213,9 @@ public final class LineEditorScreen extends Screen {
     }
 
     private static String directionLabel(String mode) {
-        if (LineService.DIR_DOWN.equals(mode)) return "仅下行";
-        if (LineService.DIR_UP.equals(mode)) return "仅上行";
-        return "双向";
+        if (LineService.DIR_DOWN.equals(mode)) return Component.translatable("gui.stationdata.dir.down").getString();
+        if (LineService.DIR_UP.equals(mode)) return Component.translatable("gui.stationdata.dir.up").getString();
+        return Component.translatable("gui.stationdata.dir.both").getString();
     }
 
     private static String nextRouteType(String current) {
@@ -1233,9 +1239,9 @@ public final class LineEditorScreen extends Screen {
     }
 
     private static String circularLabel(String state) {
-        if ("CLOCKWISE".equalsIgnoreCase(state)) return "顺时针";
-        if ("ANTICLOCKWISE".equalsIgnoreCase(state)) return "逆时针";
-        return "非环线";
+        if ("CLOCKWISE".equalsIgnoreCase(state)) return Component.translatable("gui.stationdata.circular.clockwise").getString();
+        if ("ANTICLOCKWISE".equalsIgnoreCase(state)) return Component.translatable("gui.stationdata.circular.anticlockwise").getString();
+        return Component.translatable("gui.stationdata.circular.none").getString();
     }
 
     private static int parseHexColor(String raw, int fallback) {
@@ -1271,16 +1277,16 @@ public final class LineEditorScreen extends Screen {
         if (activeTab == TAB_BASIC) {
             final int colGap = 8;
             final int halfW = (rw - colGap) / 2;
-            g.drawString(this.font, "线路代号", rx, contentTop + 5, 0xDDDDDD);
-            g.drawString(this.font, "交通方式", rx + halfW + colGap, contentTop + 5, 0xDDDDDD);
-            g.drawString(this.font, "日文(ja)", rx, contentTop + 27, 0xDDDDDD);
-            g.drawString(this.font, "英文(en)", rx + halfW + colGap, contentTop + 27, 0xDDDDDD);
-            g.drawString(this.font, "中文(zh)", rx, contentTop + 49, 0xDDDDDD);
-            g.drawString(this.font, "韩文(ko)", rx + halfW + colGap, contentTop + 49, 0xDDDDDD);
-            g.drawString(this.font, "形状", rx, contentTop + 71, 0xDDDDDD);
-            g.drawString(this.font, "线路色", rx + halfW + colGap, contentTop + 71, 0xDDDDDD);
-            g.drawString(this.font, "底色", rx, contentTop + 93, 0xDDDDDD);
-            g.drawString(this.font, "文字色", rx + halfW + colGap, contentTop + 93, 0xDDDDDD);
+            g.drawString(this.font, Component.translatable("gui.stationdata.label.line_code"), rx, contentTop + 5, 0xDDDDDD);
+            g.drawString(this.font, Component.translatable("gui.stationdata.label.transport_mode"), rx + halfW + colGap, contentTop + 5, 0xDDDDDD);
+            g.drawString(this.font, Component.translatable("gui.stationdata.label.ja_short"), rx, contentTop + 27, 0xDDDDDD);
+            g.drawString(this.font, Component.translatable("gui.stationdata.label.en_short"), rx + halfW + colGap, contentTop + 27, 0xDDDDDD);
+            g.drawString(this.font, Component.translatable("gui.stationdata.label.zh_short"), rx, contentTop + 49, 0xDDDDDD);
+            g.drawString(this.font, Component.translatable("gui.stationdata.label.ko_short"), rx + halfW + colGap, contentTop + 49, 0xDDDDDD);
+            g.drawString(this.font, Component.translatable("gui.stationdata.label.shape"), rx, contentTop + 71, 0xDDDDDD);
+            g.drawString(this.font, Component.translatable("gui.stationdata.label.line_color"), rx + halfW + colGap, contentTop + 71, 0xDDDDDD);
+            g.drawString(this.font, Component.translatable("gui.stationdata.label.bg_color"), rx, contentTop + 93, 0xDDDDDD);
+            g.drawString(this.font, Component.translatable("gui.stationdata.label.text_color"), rx + halfW + colGap, contentTop + 93, 0xDDDDDD);
 
             final int swatchX = rx + rw - 18;
             final int swatchColor = 0xFF000000 | parseHexColor(valRingColor, 0x4488CC);
@@ -1289,22 +1295,27 @@ public final class LineEditorScreen extends Screen {
         } else if (activeTab == TAB_STOPS) {
             if (!showStationPicker) {
                 final int colTop = contentTop + 24;
-                g.drawString(this.font, "车站顺序", cachedCol1X, colTop + 2, 0x99E6FF);
+                g.drawString(this.font, Component.translatable("gui.stationdata.label.stop_order"), cachedCol1X, colTop + 2, 0x99E6FF);
                 final String selName = (!editStops.isEmpty() && selectedStopIdx < editStops.size())
                         ? LineMapPickerScreen.formatStationName(editStops.get(selectedStopIdx).stationId)
                         : "-";
-                g.drawString(this.font, clipByWidth("下行 (" + selName + ")", cachedCol2W), cachedCol2X, colTop + 2, 0x99E6FF);
-                g.drawString(this.font, clipByWidth("上行 (" + selName + ")", cachedCol3W), cachedCol3X, colTop + 2, 0x99E6FF);
+                g.drawString(this.font, clipByWidth(Component.translatable("gui.stationdata.label.down_dir", selName).getString(), cachedCol2W),
+                        cachedCol2X, colTop + 2, 0x99E6FF);
+                g.drawString(this.font, clipByWidth(Component.translatable("gui.stationdata.label.up_dir", selName).getString(), cachedCol3W),
+                        cachedCol3X, colTop + 2, 0x99E6FF);
 
                 // Column dividers
                 g.fill(cachedCol2X - 3, colTop, cachedCol2X - 2, bottomY - 16, 0x44FFFFFF);
                 g.fill(cachedCol3X - 3, colTop, cachedCol3X - 2, bottomY - 16, 0x44FFFFFF);
 
                 if (editStops.isEmpty()) {
-                    g.drawString(this.font, clipByWidth("请先添加车站", cachedCol1W), cachedCol1X, colTop + 18, 0xAAAAAA);
+                    g.drawString(this.font, clipByWidth(Component.translatable("gui.stationdata.label.add_station_first").getString(), cachedCol1W),
+                            cachedCol1X, colTop + 18, 0xAAAAAA);
                 } else {
-                    g.drawString(this.font, "编组轨 (辆数/站台):", cachedCol2X, colTop + 36, 0xBBBBBB);
-                    g.drawString(this.font, "编组轨 (辆数/站台):", cachedCol3X, colTop + 36, 0xBBBBBB);
+                    g.drawString(this.font, clipByWidth(Component.translatable("gui.stationdata.label.car_tracks").getString(), cachedCol2W),
+                            cachedCol2X, colTop + 36, 0xBBBBBB);
+                    g.drawString(this.font, clipByWidth(Component.translatable("gui.stationdata.label.car_tracks").getString(), cachedCol3W),
+                            cachedCol3X, colTop + 36, 0xBBBBBB);
                 }
             } else if (filteredStations.isEmpty()) {
                 g.drawString(this.font, Component.translatable("gui.stationdata.line.stops.no_stations"), rx, contentTop + 48, 0xAAAAAA);
@@ -1315,13 +1326,13 @@ public final class LineEditorScreen extends Screen {
                 final MutableService svc = editServices.get(selectedServiceIdx);
                 final int colGap = 6;
                 final int halfW = (cachedSvcFormW - colGap) / 2;
-                g.drawString(this.font, "日(ja)", cachedSvcFormX, contentTop + 5, 0xDDDDDD);
-                g.drawString(this.font, "英(en)", cachedSvcFormX + halfW + colGap, contentTop + 5, 0xDDDDDD);
-                g.drawString(this.font, "中(zh)", cachedSvcFormX, contentTop + 27, 0xDDDDDD);
-                g.drawString(this.font, "韩(ko)", cachedSvcFormX + halfW + colGap, contentTop + 27, 0xDDDDDD);
-                g.drawString(this.font, "种别色", cachedSvcFormX, contentTop + 49, 0xDDDDDD);
-                g.drawString(this.font, "名覆写", cachedSvcFormX + halfW + colGap, contentTop + 49, 0xDDDDDD);
-                g.drawString(this.font, "编组", cachedSvcFormX + 58, contentTop + 71, 0xDDDDDD);
+                g.drawString(this.font, Component.translatable("gui.stationdata.label.ja_short"), cachedSvcFormX, contentTop + 5, 0xDDDDDD);
+                g.drawString(this.font, Component.translatable("gui.stationdata.label.en_short"), cachedSvcFormX + halfW + colGap, contentTop + 5, 0xDDDDDD);
+                g.drawString(this.font, Component.translatable("gui.stationdata.label.zh_short"), cachedSvcFormX, contentTop + 27, 0xDDDDDD);
+                g.drawString(this.font, Component.translatable("gui.stationdata.label.ko_short"), cachedSvcFormX + halfW + colGap, contentTop + 27, 0xDDDDDD);
+                g.drawString(this.font, Component.translatable("gui.stationdata.label.service_color"), cachedSvcFormX, contentTop + 49, 0xDDDDDD);
+                g.drawString(this.font, Component.translatable("gui.stationdata.label.route_override"), cachedSvcFormX + halfW + colGap, contentTop + 49, 0xDDDDDD);
+                g.drawString(this.font, Component.translatable("gui.stationdata.label.cars"), cachedSvcFormX + 58, contentTop + 71, 0xDDDDDD);
 
                 final int fallbackColor = parseHexColor(valRingColor, 0x4488CC);
                 final int svcColor = 0xFF000000 | parseHexColor(svc.color, fallbackColor);

@@ -322,7 +322,7 @@ public final class LineMapPickerScreen extends Screen {
         }
 
         // Stop count summary
-        g.drawString(this.font, workingStops.size() + " 站", 6, this.height - 20, 0x66FF99);
+        g.drawString(this.font, Component.translatable("gui.stationdata.map.station_count", workingStops.size()), 6, this.height - 20, 0x66FF99);
 
         super.render(g, mouseX, mouseY, partialTick);
     }
@@ -340,7 +340,7 @@ public final class LineMapPickerScreen extends Screen {
 
     static String formatStationName(long stationId) {
         if (stationId == 0L) {
-            return "(未知车站)";
+            return Component.translatable("gui.stationdata.label.unknown_station").getString();
         }
         try {
             final StationRecord rec = StationDataRuntime.readSnapshot().station(stationId);
@@ -380,7 +380,7 @@ public final class LineMapPickerScreen extends Screen {
 
     static String formatPlatformWithLength(long platformId) {
         if (platformId == 0L) {
-            return "(未选)";
+            return Component.translatable("gui.stationdata.label.unselected").getString();
         }
         try {
             final Platform p = ClientData.DATA_CACHE.platformIdMap.get(platformId);

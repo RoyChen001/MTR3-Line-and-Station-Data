@@ -413,7 +413,7 @@ public final class StationEditorScreen extends Screen {
     }
 
     private String lineButtonLabel(String lineId) {
-        if (lineId == null || lineId.isEmpty()) return "(未选线路)";
+        if (lineId == null || lineId.isEmpty()) return Component.translatable("gui.stationdata.label.unselected_line").getString();
         for (LineRecord lr : availableLines) {
             if (lr.lineId.equals(lineId)) return lr.displayLabel();
         }
@@ -436,7 +436,7 @@ public final class StationEditorScreen extends Screen {
                 parsed.add(new StationArea(x1, y1, z1, x2, y2, z2));
             } catch (NumberFormatException ignored) {
                 if (i == replaceIndex) {
-                    statusMessage = "错误：所选行坐标格式无效。";
+                    statusMessage = Component.translatable("gui.stationdata.error.invalid_row_coords").getString();
                     return;
                 }
             }
@@ -503,7 +503,7 @@ public final class StationEditorScreen extends Screen {
     private void saveAndClose() {
         final LocalizedNames names = new LocalizedNames(valJa, valEn, valZh, valKo, valRuby);
         if (names.isEmpty()) {
-            statusMessage = "错误：请至少填写一种语言的站名。";
+            statusMessage = Component.translatable("gui.stationdata.error.station_name_required").getString();
             return;
         }
 
@@ -516,7 +516,7 @@ public final class StationEditorScreen extends Screen {
                 continue;
             }
             if ("default".equalsIgnoreCase(lid)) {
-                statusMessage = "错误：default 不能作为所属线路。";
+                statusMessage = Component.translatable("gui.stationdata.error.default_line_forbidden").getString();
                 return;
             }
             numList.add(new StationNumbering(lid, pre, num, normalizeShape(mn.shape),
@@ -534,7 +534,7 @@ public final class StationEditorScreen extends Screen {
                 final int z2 = Integer.parseInt(ma.z2.trim());
                 areaList.add(new StationArea(x1, y1, z1, x2, y2, z2));
             } catch (NumberFormatException e) {
-                statusMessage = "错误：车站范围坐标必须为整数。";
+                statusMessage = Component.translatable("gui.stationdata.error.area_int_required").getString();
                 return;
             }
         }
@@ -637,14 +637,14 @@ public final class StationEditorScreen extends Screen {
         if (activeTab == TAB_BASIC) {
             final int colGap = 12;
             final int halfW = (panelW - colGap) / 2;
-            g.drawString(this.font, "日文 (ja)", left, contentTop + 5, 0xDDDDDD);
-            g.drawString(this.font, "英文 (en)", left + halfW + colGap, contentTop + 5, 0xDDDDDD);
-            g.drawString(this.font, "中文 (zh)", left, contentTop + 31, 0xDDDDDD);
-            g.drawString(this.font, "韩文 (ko)", left + halfW + colGap, contentTop + 31, 0xDDDDDD);
-            g.drawString(this.font, "假名 (ruby)", left, contentTop + 57, 0xDDDDDD);
-            g.drawString(this.font, "换乘车站", left + halfW + colGap, contentTop + 57, 0xDDDDDD);
-            g.drawString(this.font, "颜色 (#Hex)", left, contentTop + 83, 0xDDDDDD);
-            g.drawString(this.font, "计费区 Zone", left + halfW + colGap, contentTop + 83, 0xDDDDDD);
+            g.drawString(this.font, Component.translatable("gui.stationdata.label.ja"), left, contentTop + 5, 0xDDDDDD);
+            g.drawString(this.font, Component.translatable("gui.stationdata.label.en"), left + halfW + colGap, contentTop + 5, 0xDDDDDD);
+            g.drawString(this.font, Component.translatable("gui.stationdata.label.zh"), left, contentTop + 31, 0xDDDDDD);
+            g.drawString(this.font, Component.translatable("gui.stationdata.label.ko"), left + halfW + colGap, contentTop + 31, 0xDDDDDD);
+            g.drawString(this.font, Component.translatable("gui.stationdata.label.ruby"), left, contentTop + 57, 0xDDDDDD);
+            g.drawString(this.font, Component.translatable("gui.stationdata.label.interchange"), left + halfW + colGap, contentTop + 57, 0xDDDDDD);
+            g.drawString(this.font, Component.translatable("gui.stationdata.label.color_hex"), left, contentTop + 83, 0xDDDDDD);
+            g.drawString(this.font, Component.translatable("gui.stationdata.label.zone"), left + halfW + colGap, contentTop + 83, 0xDDDDDD);
 
             final int swatchColor = 0xFF000000 | parseHexColor(valColorHex, station.color);
             final int swatchX = left + halfW - 22;
@@ -658,15 +658,15 @@ public final class StationEditorScreen extends Screen {
             final int delW = 20;
             final int colW = Math.max(90, panelW - lineW - preW - numW - shapeW - delW - 20) / 3;
             int x = left;
-            g.drawString(this.font, "所属线路", x, contentTop + 22, 0xCCCCCC); x += lineW + 3;
-            g.drawString(this.font, "前缀", x, contentTop + 22, 0xCCCCCC); x += preW + 3;
-            g.drawString(this.font, "数字", x, contentTop + 22, 0xCCCCCC); x += numW + 3;
-            g.drawString(this.font, "形状", x, contentTop + 22, 0xCCCCCC); x += shapeW + 3;
-            g.drawString(this.font, "边框色", x, contentTop + 22, 0xCCCCCC); x += colW + 3;
-            g.drawString(this.font, "底色", x, contentTop + 22, 0xCCCCCC); x += colW + 3;
-            g.drawString(this.font, "文字色", x, contentTop + 22, 0xCCCCCC);
+            g.drawString(this.font, Component.translatable("gui.stationdata.label.line"), x, contentTop + 22, 0xCCCCCC); x += lineW + 3;
+            g.drawString(this.font, Component.translatable("gui.stationdata.label.prefix"), x, contentTop + 22, 0xCCCCCC); x += preW + 3;
+            g.drawString(this.font, Component.translatable("gui.stationdata.label.number"), x, contentTop + 22, 0xCCCCCC); x += numW + 3;
+            g.drawString(this.font, Component.translatable("gui.stationdata.label.shape"), x, contentTop + 22, 0xCCCCCC); x += shapeW + 3;
+            g.drawString(this.font, Component.translatable("gui.stationdata.label.ring_color"), x, contentTop + 22, 0xCCCCCC); x += colW + 3;
+            g.drawString(this.font, Component.translatable("gui.stationdata.label.bg_color"), x, contentTop + 22, 0xCCCCCC); x += colW + 3;
+            g.drawString(this.font, Component.translatable("gui.stationdata.label.text_color"), x, contentTop + 22, 0xCCCCCC);
         } else {
-            g.drawString(this.font, "共 " + editAreas.size() + " 个 3D 区域", left + 158, contentTop + 5, 0x99E6FF);
+            g.drawString(this.font, Component.translatable("gui.stationdata.label.area_count", editAreas.size()), left + 158, contentTop + 5, 0x99E6FF);
             int x = left;
             g.drawString(this.font, "x1", x, contentTop + 22, 0xCCCCCC); x += 48;
             g.drawString(this.font, "y1", x, contentTop + 22, 0xCCCCCC); x += 36;
