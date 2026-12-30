@@ -11,6 +11,7 @@
   "client": [
     "EditNameColorScreenBaseAccessor",
     "MixinDashboardScreen",
+    "MixinEditDepotScreen",
     "MixinMinecraftClient",
     "MixinWidgetMap"
   ],

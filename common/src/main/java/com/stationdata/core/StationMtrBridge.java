@@ -537,6 +537,10 @@ public final class StationMtrBridge {
 
             final Map<String, Long> nextRouteBindings = new java.util.LinkedHashMap<>(diagram.routeBindings);
             final Map<String, Long> nextDepotBindings = new java.util.LinkedHashMap<>(diagram.depotBindings);
+            final Depot sourceDepot = diagram.sourceDepotId != 0L
+                    ? rd.dataCache.depotIdMap.get(diagram.sourceDepotId)
+                    : null;
+            final boolean inheritCorners = sourceDepot != null && AreaBase.nonNullCorners(sourceDepot);
             boolean anyChanged = false;
 
             for (Map.Entry<String, List<DiagramTrip>> entry : groups.entrySet()) {
@@ -619,6 +623,11 @@ public final class StationMtrBridge {
                 }
                 depot.departures.sort(Integer::compareTo);
                 depot.setData(buf -> broadcastToLevel(level, IPacket.PACKET_UPDATE_DEPOT, buf));
+                if (inheritCorners && depot.id != sourceDepot.id) {
+                    depot.corner1 = new Tuple<>(sourceDepot.corner1.getA(), sourceDepot.corner1.getB());
+                    depot.corner2 = new Tuple<>(sourceDepot.corner2.getA(), sourceDepot.corner2.getB());
+                    depot.setCorners(buf -> broadcastToLevel(level, IPacket.PACKET_UPDATE_DEPOT, buf));
+                }
                 nextDepotBindings.put(dispatchKey, depot.id);
                 anyChanged = true;
             }

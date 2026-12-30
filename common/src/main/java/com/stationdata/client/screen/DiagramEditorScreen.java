@@ -218,6 +218,7 @@ public final class DiagramEditorScreen extends Screen {
     }
 
     private final Screen parent;
+    private final long defaultSourceDepotId;
     private final List<LineRecord> availableLines = new ArrayList<>();
     private final Map<String, DiagramRecord> workingDiagrams = new LinkedHashMap<>();
 
@@ -227,6 +228,7 @@ public final class DiagramEditorScreen extends Screen {
     private String selectedDiagramId = "";
     private String diagramName = "";
     private boolean diagramActive = true;
+    private long diagramSourceDepotId = 0L;
     private final List<MutableTrip> editTrips = new ArrayList<>();
     private final List<MutablePattern> editPatterns = new ArrayList<>();
     private final Map<String, Long> preservedRouteBindings = new LinkedHashMap<>();
@@ -258,12 +260,17 @@ public final class DiagramEditorScreen extends Screen {
     private long lastSnapshotVersion = -1L;
 
     public DiagramEditorScreen(Screen parent) {
-        this(parent, "");
+        this(parent, "", 0L);
     }
 
     public DiagramEditorScreen(Screen parent, String initialLineId) {
+        this(parent, initialLineId, 0L);
+    }
+
+    public DiagramEditorScreen(Screen parent, String initialLineId, long sourceDepotId) {
         super(Component.translatable("gui.stationdata.diagram.title"));
         this.parent = parent;
+        this.defaultSourceDepotId = sourceDepotId;
         reloadFromSnapshot(initialLineId);
         centerViewOnCurrentTime();
     }
@@ -324,6 +331,7 @@ public final class DiagramEditorScreen extends Screen {
         this.selectedDiagramId = rec.diagramId;
         this.diagramName = rec.name;
         this.diagramActive = rec.active;
+        this.diagramSourceDepotId = defaultSourceDepotId != 0L ? defaultSourceDepotId : rec.sourceDepotId;
         this.editTrips.clear();
         for (DiagramTrip t : rec.trips) {
             this.editTrips.add(new MutableTrip(t));
@@ -344,6 +352,7 @@ public final class DiagramEditorScreen extends Screen {
         this.selectedDiagramId = DiagramRecord.newDiagramId();
         this.diagramName = defaultName;
         this.diagramActive = true;
+        this.diagramSourceDepotId = defaultSourceDepotId;
         this.editTrips.clear();
         this.editPatterns.clear();
         this.preservedRouteBindings.clear();
@@ -916,11 +925,13 @@ public final class DiagramEditorScreen extends Screen {
         final String cleanName = diagramName.isBlank()
                 ? Component.translatable("gui.stationdata.diagram.default_name").getString()
                 : diagramName.trim();
+        final long effectiveSourceDepotId = defaultSourceDepotId != 0L ? defaultSourceDepotId : diagramSourceDepotId;
         final DiagramRecord record = new DiagramRecord(
                 selectedDiagramId,
                 line.lineId,
                 cleanName,
                 diagramActive,
+                effectiveSourceDepotId,
                 trips,
                 pats,
                 preservedRouteBindings,

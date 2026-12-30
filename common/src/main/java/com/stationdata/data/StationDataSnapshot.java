@@ -593,6 +593,9 @@ public final class StationDataSnapshot {
         o.addProperty("lineId", rec.lineId);
         o.addProperty("name", rec.name);
         o.addProperty("active", rec.active);
+        if (rec.sourceDepotId != 0L) {
+            o.addProperty("sourceDepotId", rec.sourceDepotId);
+        }
 
         final JsonArray tripsArr = new JsonArray();
         for (DiagramTrip t : rec.trips) {
@@ -662,6 +665,7 @@ public final class StationDataSnapshot {
         final String lineId = optString(o, "lineId");
         final String name = optString(o, "name");
         final boolean active = optBoolean(o, "active", true);
+        final long sourceDepotId = optLong(o, "sourceDepotId");
 
         final List<DiagramTrip> trips = new ArrayList<>();
         if (o.has("trips") && o.get("trips").isJsonArray()) {
@@ -742,7 +746,7 @@ public final class StationDataSnapshot {
             }
         }
 
-        return new DiagramRecord(diagramId, lineId, name, active, trips, patterns, routeBindings, depotBindings);
+        return new DiagramRecord(diagramId, lineId, name, active, sourceDepotId, trips, patterns, routeBindings, depotBindings);
     }
 
     private static Map<String, DiagramRecord> parseDiagramsObject(JsonObject obj) {

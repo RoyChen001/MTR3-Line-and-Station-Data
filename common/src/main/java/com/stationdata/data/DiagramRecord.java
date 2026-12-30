@@ -21,6 +21,7 @@ public final class DiagramRecord {
     public final String lineId;
     public final String name;
     public final boolean active;
+    public final long sourceDepotId;
     public final List<DiagramTrip> trips;
     public final List<DiagramPattern> patterns;
     public final Map<String, Long> routeBindings; // dispatchKey -> mtrRouteId
@@ -34,11 +35,24 @@ public final class DiagramRecord {
                          List<DiagramPattern> patterns,
                          Map<String, Long> routeBindings,
                          Map<String, Long> depotBindings) {
+        this(diagramId, lineId, name, active, 0L, trips, patterns, routeBindings, depotBindings);
+    }
+
+    public DiagramRecord(String diagramId,
+                         String lineId,
+                         String name,
+                         boolean active,
+                         long sourceDepotId,
+                         List<DiagramTrip> trips,
+                         List<DiagramPattern> patterns,
+                         Map<String, Long> routeBindings,
+                         Map<String, Long> depotBindings) {
         final String did = diagramId == null ? "" : diagramId.trim();
         this.diagramId = did.isEmpty() ? newDiagramId() : did;
         this.lineId = lineId == null ? "" : lineId.trim();
         this.name = name == null ? "" : name.trim();
         this.active = active;
+        this.sourceDepotId = sourceDepotId;
 
         final List<DiagramTrip> tripCopy = new ArrayList<>();
         if (trips != null) {
@@ -70,11 +84,15 @@ public final class DiagramRecord {
     }
 
     public DiagramRecord withBindings(Map<String, Long> nextRoutes, Map<String, Long> nextDepots) {
-        return new DiagramRecord(diagramId, lineId, name, active, trips, patterns, nextRoutes, nextDepots);
+        return new DiagramRecord(diagramId, lineId, name, active, sourceDepotId, trips, patterns, nextRoutes, nextDepots);
     }
 
     public DiagramRecord withActive(boolean nextActive) {
-        return new DiagramRecord(diagramId, lineId, name, nextActive, trips, patterns, routeBindings, depotBindings);
+        return new DiagramRecord(diagramId, lineId, name, nextActive, sourceDepotId, trips, patterns, routeBindings, depotBindings);
+    }
+
+    public DiagramRecord withSourceDepotId(long nextSourceDepotId) {
+        return new DiagramRecord(diagramId, lineId, name, active, nextSourceDepotId, trips, patterns, routeBindings, depotBindings);
     }
 
     private static Map<String, Long> freezeIdMap(Map<String, Long> src) {
@@ -95,6 +113,7 @@ public final class DiagramRecord {
         if (this == o) return true;
         if (!(o instanceof DiagramRecord that)) return false;
         return active == that.active
+                && sourceDepotId == that.sourceDepotId
                 && diagramId.equals(that.diagramId)
                 && lineId.equals(that.lineId)
                 && name.equals(that.name)
@@ -106,6 +125,6 @@ public final class DiagramRecord {
 
     @Override
     public int hashCode() {
-        return Objects.hash(diagramId, lineId, name, active, trips, patterns, routeBindings, depotBindings);
+        return Objects.hash(diagramId, lineId, name, active, sourceDepotId, trips, patterns, routeBindings, depotBindings);
     }
 }
