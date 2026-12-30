@@ -44,8 +44,12 @@
 ```
 构建产物位于 `build/MTR3-Line-and-Station-Data-1.20-261230-01.jar`（`modid` 保持为 `stationdata`）。
 
+## 致谢
+- **[Minecraft Transit Railway (MTR)](https://github.com/jonafanho/Minecraft-Transit-Railway)** — Copyright (c) 2022 Jonathan Ho，采用 MIT License。
+- **Yomi's Minecraft Transit Railway (YMTR)** — Yomi_307（MTR 衍生部分 MIT，YMTR 原创部分 GPL-3.0-or-later）。
+
 ## AI 声明
 本项目在开发、问题排查、代码修改及文档编写过程中使用了 AI 辅助工具（AI-Assisted Development）。
 
 ## 许可证
-本项目采用 **[MIT + No Capture License (MITNC-1.1)](LICENSE)**。
+本项目采用 **[MIT + No Capture License (MITNC-1.1)](LICENSE)**（`LicenseRef-MITNC-1.1`），Copyright (c) 2026 RoyChen001。
