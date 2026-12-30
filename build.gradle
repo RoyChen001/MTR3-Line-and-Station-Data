@@ -31,6 +31,10 @@ subprojects {
     }
 
     repositories {
+        mavenCentral()
+        maven { url = "https://maven.neoforged.net/releases/" }
+        maven { url = "https://maven.creeperhost.net/" }
+        maven { url = "https://maven.minecraftforge.net/" }
         maven { url = "https://maven.terraformersmc.com/" }
         maven {
             name = "Modrinth"
