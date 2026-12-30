@@ -1,6 +1,7 @@
 package com.stationdata.mixin;
 
 import com.stationdata.StationDataClient;
+import com.stationdata.client.render.StationAreaWorldRenderer;
 import com.stationdata.client.screen.StationEditorScreen;
 import com.stationdata.core.StationDataRuntime;
 import mtr.data.NameColorDataBase;
@@ -40,6 +41,7 @@ public abstract class MixinMinecraftClient {
 
     @Inject(method = "clearLevel(Lnet/minecraft/client/gui/screens/Screen;)V", at = @At("HEAD"))
     private void stationdata$onClearLevel(Screen screen, CallbackInfo ci) {
+        StationAreaWorldRenderer.clear();
         StationDataRuntime.resetClient();
     }
 }

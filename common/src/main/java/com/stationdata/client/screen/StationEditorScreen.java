@@ -1,6 +1,7 @@
 package com.stationdata.client.screen;
 
 import com.stationdata.StationDataClient;
+import com.stationdata.client.render.StationAreaWorldRenderer;
 import com.stationdata.core.StationDataNetwork;
 import com.stationdata.core.StationDataRuntime;
 import com.stationdata.data.LineRecord;
@@ -85,6 +86,7 @@ public final class StationEditorScreen extends Screen {
     private int activeTab = TAB_BASIC;
     private int numberingPage = 0;
     private int areaPage = 0;
+    private int highlightedAreaIndex = -1;
     private int rowsPerPage = 5;
     private String statusMessage = "";
 
@@ -342,12 +344,23 @@ public final class StationEditorScreen extends Screen {
             final int pz = currentPlayerZ();
             editAreas.add(new MutableArea(px - 16, StationArea.DEFAULT_MIN_Y, pz - 16,
                     px + 16, StationArea.DEFAULT_MAX_Y, pz + 16));
+            highlightedAreaIndex = editAreas.size() - 1;
             areaPage = Math.max(0, (editAreas.size() - 1) / rowsPerPage);
+            syncPreviewIfActive();
             init();
         }).bounds(left, y0, 72, 18).build());
 
         addRenderableWidget(Button.builder(Component.translatable("gui.stationdata.map.pick"), b -> openAreaMapPicker(-1))
                 .bounds(left + 76, y0, 76, 18).build());
+
+        addRenderableWidget(Button.builder(previewButtonLabel(), b -> {
+            if (StationAreaWorldRenderer.isPreviewing(station.id)) {
+                StationAreaWorldRenderer.clear();
+            } else {
+                StationAreaWorldRenderer.setPreview(station.id, buildPreviewBoxes(), highlightedAreaIndex);
+            }
+            b.setMessage(previewButtonLabel());
+        }).bounds(left + 156, y0, 74, 18).build());
 
         if (totalPages > 1) {
             final Button prev = addRenderableWidget(Button.builder(Component.literal("<"), b -> {
@@ -388,6 +401,8 @@ public final class StationEditorScreen extends Screen {
                 item.x1 = String.valueOf(currentPlayerX());
                 item.y1 = String.valueOf(currentPlayerY());
                 item.z1 = String.valueOf(currentPlayerZ());
+                highlightedAreaIndex = idx;
+                syncPreviewIfActive();
                 init();
             }).bounds(x, rowY, 24, 18).build());
             x += 26;
@@ -396,11 +411,19 @@ public final class StationEditorScreen extends Screen {
                 item.x2 = String.valueOf(currentPlayerX());
                 item.y2 = String.valueOf(currentPlayerY());
                 item.z2 = String.valueOf(currentPlayerZ());
+                highlightedAreaIndex = idx;
+                syncPreviewIfActive();
                 init();
             }).bounds(x, rowY, 24, 18).build());
 
             addRenderableWidget(Button.builder(Component.literal("×"), b -> {
                 editAreas.remove(idx);
+                if (highlightedAreaIndex == idx) {
+                    highlightedAreaIndex = -1;
+                } else if (highlightedAreaIndex > idx) {
+                    highlightedAreaIndex--;
+                }
+                syncPreviewIfActive();
                 init();
             }).bounds(left + panelW - 20, rowY, 20, 18).build());
             rowY += 22;
@@ -455,9 +478,44 @@ public final class StationEditorScreen extends Screen {
             editAreas.clear();
             editAreas.addAll(nextList);
             if (replaceIndex < 0 && !editAreas.isEmpty()) {
+                highlightedAreaIndex = editAreas.size() - 1;
                 areaPage = Math.max(0, (editAreas.size() - 1) / rowsPerPage);
+            } else {
+                highlightedAreaIndex = replaceIndex;
             }
+            syncPreviewIfActive();
         }));
+    }
+
+    private Component previewButtonLabel() {
+        return Component.translatable(StationAreaWorldRenderer.isPreviewing(station.id)
+                ? "gui.stationdata.preview.on"
+                : "gui.stationdata.preview.off");
+    }
+
+    private void syncPreviewIfActive() {
+        StationAreaWorldRenderer.updateIfPreviewing(station.id, buildPreviewBoxes(), highlightedAreaIndex);
+    }
+
+    private List<StationAreaWorldRenderer.PreviewBox> buildPreviewBoxes() {
+        final List<StationAreaWorldRenderer.PreviewBox> out = new ArrayList<>(editAreas.size());
+        for (MutableArea ma : editAreas) {
+            try {
+                final int x1 = Integer.parseInt(ma.x1.trim());
+                final int y1 = parseIntOrDefault(ma.y1, StationArea.DEFAULT_MIN_Y);
+                final int z1 = Integer.parseInt(ma.z1.trim());
+                final int x2 = Integer.parseInt(ma.x2.trim());
+                final int y2 = parseIntOrDefault(ma.y2, StationArea.DEFAULT_MAX_Y);
+                final int z2 = Integer.parseInt(ma.z2.trim());
+                out.add(new StationAreaWorldRenderer.PreviewBox(
+                        new StationArea(x1, y1, z1, x2, y2, z2),
+                        x1, y1, z1,
+                        x2, y2, z2
+                ));
+            } catch (NumberFormatException ignored) {
+            }
+        }
+        return out;
     }
 
     private EditBox addBox(int x, int y, int w, String initial, java.util.function.Consumer<String> onChange) {
@@ -568,6 +626,7 @@ public final class StationEditorScreen extends Screen {
         }
 
         StationDataNetwork.sendSaveStationC2S(record, parsedColor, parsedZone, isNewStation);
+        syncPreviewIfActive();
         onClose();
     }
 
@@ -665,7 +724,7 @@ public final class StationEditorScreen extends Screen {
             g.drawString(this.font, Component.translatable("gui.stationdata.label.bg_color"), x, contentTop + 22, 0xCCCCCC); x += colW + 3;
             g.drawString(this.font, Component.translatable("gui.stationdata.label.text_color"), x, contentTop + 22, 0xCCCCCC);
         } else {
-            g.drawString(this.font, Component.translatable("gui.stationdata.label.area_count", editAreas.size()), left + 158, contentTop + 5, 0x99E6FF);
+            g.drawString(this.font, Component.translatable("gui.stationdata.label.area_count", editAreas.size()), left + 236, contentTop + 5, 0x99E6FF);
             int x = left;
             g.drawString(this.font, "x1", x, contentTop + 22, 0xCCCCCC); x += 48;
             g.drawString(this.font, "y1", x, contentTop + 22, 0xCCCCCC); x += 36;

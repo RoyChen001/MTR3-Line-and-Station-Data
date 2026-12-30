@@ -124,5 +124,7 @@
   "gui.stationdata.connect.adjacent_tag": "[Near] ",
   "gui.stationdata.connect.status_linked": " [Linked]",
   "gui.stationdata.connect.status_click": " [Click to link]",
-  "gui.stationdata.connect.count": "%s linked"
+  "gui.stationdata.connect.count": "%s linked",
+  "gui.stationdata.preview.on": "3D View: ON",
+  "gui.stationdata.preview.off": "3D View: OFF"
 }

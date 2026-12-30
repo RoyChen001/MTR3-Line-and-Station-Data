@@ -124,5 +124,7 @@
   "gui.stationdata.connect.adjacent_tag": "[隣接] ",
   "gui.stationdata.connect.status_linked": " [乗換設定済]",
   "gui.stationdata.connect.status_click": " [クリックで追加]",
-  "gui.stationdata.connect.count": "%s 駅設定済"
+  "gui.stationdata.connect.count": "%s 駅設定済",
+  "gui.stationdata.preview.on": "3D表示: ON",
+  "gui.stationdata.preview.off": "3D表示: OFF"
 }
