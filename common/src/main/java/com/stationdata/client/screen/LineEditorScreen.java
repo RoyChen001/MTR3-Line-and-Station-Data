@@ -275,6 +275,10 @@ public final class LineEditorScreen extends Screen {
     private int cachedSvcListX, cachedSvcListW, cachedSvcFormX, cachedSvcFormW;
 
     public LineEditorScreen(Screen parent) {
+        this(parent, false);
+    }
+
+    public LineEditorScreen(Screen parent, boolean createNew) {
         super(Component.translatable("gui.stationdata.lines.title"));
         this.parent = parent;
 
@@ -284,7 +288,7 @@ public final class LineEditorScreen extends Screen {
 
         loadClientStations();
 
-        if (!workingLines.isEmpty()) {
+        if (!createNew && !workingLines.isEmpty()) {
             loadLineIntoForm(workingLines.keySet().iterator().next());
         } else {
             startNewLine();

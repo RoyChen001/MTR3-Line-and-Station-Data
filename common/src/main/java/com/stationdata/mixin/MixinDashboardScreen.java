@@ -70,6 +70,14 @@ public abstract class MixinDashboardScreen extends Screen {
         }
     }
 
+    @Inject(method = "startEditingRoute", at = @At("HEAD"), cancellable = true, remap = false)
+    private void stationdata$onStartEditingRoute(Route editingRoute, boolean isNew, CallbackInfo ci) {
+        if (isNew) {
+            ci.cancel();
+            Minecraft.getInstance().setScreen(new LineEditorScreen((Screen) (Object) this, true));
+        }
+    }
+
     @Inject(method = "toggleButtons", at = @At("TAIL"), remap = false, require = 0)
     private void stationdata$onToggleButtons(CallbackInfo ci) {
         stationdata$updateEditLinesButton();
