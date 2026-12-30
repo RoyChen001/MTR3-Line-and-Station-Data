@@ -23,7 +23,7 @@
 - **低占用事件同步**：仅在 MTR 服务端实际删除路线时通过倒排索引 O(1) 清理绑定，无定时扫描开销。
 
 ### 职责隔离的只读 API
-本模组只提供原始只读数据，不做展示拼串整合，不保留旧版 JSON/API 兼容：
+本模组只提供原始只读数据
 - **`StationData`（只管车站）**：`com.stationdata.api.StationDataApi` / `StationDataJsApi`
   - `isAvailable()`、`version()`、`station(stationId)`、`numberings(stationId, lineId)`、`allStations()`
 - **`LineData`（专管线路）**：`com.stationdata.api.LineDataApi` / `LineDataJsApi`
