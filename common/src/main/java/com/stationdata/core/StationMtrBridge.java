@@ -1,6 +1,8 @@
 package com.stationdata.core;
 
 import com.stationdata.StationDataMod;
+import com.stationdata.data.DiagramRecord;
+import com.stationdata.data.DiagramTrip;
 import com.stationdata.data.LineRecord;
 import com.stationdata.data.LineService;
 import com.stationdata.data.LineStop;
@@ -13,6 +15,7 @@ import mtr.Registry;
 import mtr.client.ClientData;
 import mtr.data.AreaBase;
 import mtr.data.DataCache;
+import mtr.data.Depot;
 import mtr.data.RailwayData;
 import mtr.data.Route;
 import mtr.data.RouteType;
@@ -27,6 +30,7 @@ import net.minecraft.util.Tuple;
 
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
@@ -496,6 +500,253 @@ public final class StationMtrBridge {
         } finally {
             exitSuppressHook();
         }
+    }
+
+    /**
+     * Groups a {@link DiagramRecord}'s trips by {@link DiagramTrip#dispatchKey()} and syncs each
+     * distinct (service x direction x carCount x origin/destination) pattern into a managed MTR
+     * {@link Route} and real-time {@link Depot} ({@code useRealTime = true}) with exact departures.
+     */
+    public static DiagramRecord syncDiagramToMtr(MinecraftServer server,
+                                                 ServerLevel level,
+                                                 StationDataSnapshot snapshot,
+                                                 LineRecord line,
+                                                 DiagramRecord diagram) {
+        if (server == null || level == null || line == null || diagram == null) {
+            return diagram;
+        }
+        final RailwayData rd = RailwayData.getInstance(level);
+        if (rd == null) {
+            return diagram;
+        }
+        enterSuppressHook();
+        try {
+            CACHE_TO_LEVEL.put(rd.dataCache, level);
+            final TransportMode mode = parseTransportMode(line.transportMode);
+            final int defaultColor = parseHexColorOrFallback(line.ringColor, 0x4488CC);
+
+            final Map<String, LineService> svcById = new HashMap<>();
+            for (LineService s : line.services) {
+                svcById.put(s.id, s);
+            }
+
+            final Map<String, List<DiagramTrip>> groups = new java.util.LinkedHashMap<>();
+            for (DiagramTrip trip : diagram.trips) {
+                groups.computeIfAbsent(trip.dispatchKey(), k -> new ArrayList<>()).add(trip);
+            }
+
+            final Map<String, Long> nextRouteBindings = new java.util.LinkedHashMap<>(diagram.routeBindings);
+            final Map<String, Long> nextDepotBindings = new java.util.LinkedHashMap<>(diagram.depotBindings);
+            boolean anyChanged = false;
+
+            for (Map.Entry<String, List<DiagramTrip>> entry : groups.entrySet()) {
+                final String dispatchKey = entry.getKey();
+                final List<DiagramTrip> groupTrips = entry.getValue();
+                if (groupTrips.isEmpty()) continue;
+                final DiagramTrip rep = groupTrips.get(0);
+
+                final LineService svc = svcById.getOrDefault(
+                        rep.serviceId,
+                        line.services.isEmpty() ? null : line.services.get(0)
+                );
+                final Set<Long> allowedStations = svc != null ? new HashSet<>(svc.stopStationIds) : Collections.emptySet();
+                final List<Long> resolvedPids = resolveDiagramPlatformSequence(
+                        line.stops, allowedStations, rep.isUp, rep.carCount,
+                        rep.originStationId, rep.destinationStationId
+                );
+                if (resolvedPids.isEmpty()) {
+                    continue;
+                }
+
+                // 1. Resolve or create managed MTR Route for this (service x destination x direction x cars)
+                final Long existingRouteId = nextRouteBindings.get(dispatchKey);
+                Route route = (existingRouteId != null && existingRouteId != 0L)
+                        ? rd.dataCache.routeIdMap.get(existingRouteId)
+                        : null;
+                if (route == null) {
+                    route = new Route(mode);
+                    rd.routes.add(route);
+                }
+
+                final String baseName = svc != null
+                        ? LocalizedNames.combineForMtr(line.names, svc.names)
+                        : line.displayLabel();
+                final String destLabel = resolveDestinationLabel(snapshot, rd, rep, line);
+                route.name = formatDiagramRouteName(baseName, destLabel, rep.carCount);
+                route.color = svc != null ? parseHexColorOrFallback(svc.color, defaultColor) : defaultColor;
+                route.lightRailRouteNumber = svc != null ? svc.names.toMtrBilingual() : "";
+                route.routeType = svc != null ? parseRouteType(svc.routeType) : RouteType.NORMAL;
+                route.isLightRailRoute = svc == null || svc.isLightRailRoute;
+                route.isHidden = svc != null && svc.isHidden;
+                route.disableNextStationAnnouncements = svc != null && svc.disableNextStationAnnouncements;
+                route.circularState = svc != null ? parseCircularState(svc.circularState) : Route.CircularState.NONE;
+
+                final Map<Long, Route.RoutePlatform> existingByPid = new HashMap<>();
+                for (Route.RoutePlatform rp : route.platformIds) {
+                    if (rp != null) existingByPid.putIfAbsent(rp.platformId, rp);
+                }
+                route.platformIds.clear();
+                for (Long pid : resolvedPids) {
+                    final Route.RoutePlatform reused = existingByPid.get(pid);
+                    route.platformIds.add(reused != null ? reused : new Route.RoutePlatform(pid));
+                }
+
+                route.setNameColor(buf -> broadcastToLevel(level, IPacket.PACKET_UPDATE_ROUTE, buf));
+                route.setPlatformIds(buf -> broadcastToLevel(level, IPacket.PACKET_UPDATE_ROUTE, buf));
+                route.setExtraData(buf -> broadcastToLevel(level, IPacket.PACKET_UPDATE_ROUTE, buf));
+                nextRouteBindings.put(dispatchKey, route.id);
+
+                // 2. Resolve or create managed MTR Depot with real-time departures
+                final Long existingDepotId = nextDepotBindings.get(dispatchKey);
+                Depot depot = (existingDepotId != null && existingDepotId != 0L)
+                        ? rd.dataCache.depotIdMap.get(existingDepotId)
+                        : null;
+                if (depot == null) {
+                    depot = new Depot(mode);
+                    rd.depots.add(depot);
+                }
+                depot.name = route.name;
+                depot.color = route.color;
+                depot.useRealTime = true;
+                depot.routeIds.clear();
+                depot.routeIds.add(route.id);
+                depot.departures.clear();
+                for (DiagramTrip trip : groupTrips) {
+                    final int depMs = localSecondsToMtrDepartureMillis(trip.departureSeconds);
+                    if (!depot.departures.contains(depMs)) {
+                        depot.departures.add(depMs);
+                    }
+                }
+                depot.departures.sort(Integer::compareTo);
+                depot.setData(buf -> broadcastToLevel(level, IPacket.PACKET_UPDATE_DEPOT, buf));
+                nextDepotBindings.put(dispatchKey, depot.id);
+                anyChanged = true;
+            }
+
+            if (anyChanged) {
+                rd.setDirty();
+                rd.dataCache.sync();
+            }
+            return diagram.withBindings(nextRouteBindings, nextDepotBindings);
+        } finally {
+            exitSuppressHook();
+        }
+    }
+
+    /**
+     * Resolves the ordered platform list for a diagram trip, supporting partial origin..destination
+     * intervals while respecting the service's stopping pattern.
+     */
+    public static List<Long> resolveDiagramPlatformSequence(List<LineStop> stops,
+                                                            Set<Long> allowedStations,
+                                                            boolean isUp,
+                                                            int carCount,
+                                                            long originStationId,
+                                                            long destinationStationId) {
+        final List<Long> out = new ArrayList<>();
+        if (stops == null || stops.isEmpty()) {
+            return out;
+        }
+        final int n = stops.size();
+        boolean started = (originStationId == 0L);
+        for (int idx = 0; idx < n; idx++) {
+            final LineStop stop = isUp ? stops.get(n - 1 - idx) : stops.get(idx);
+            if (stop == null) continue;
+            if (!started) {
+                if (stop.stationId == originStationId) {
+                    started = true;
+                } else {
+                    continue;
+                }
+            }
+            final boolean isEndpoint = (stop.stationId != 0L)
+                    && (stop.stationId == originStationId || stop.stationId == destinationStationId);
+            final boolean calls = isEndpoint
+                    || allowedStations == null
+                    || allowedStations.isEmpty()
+                    || stop.stationId == 0L
+                    || allowedStations.contains(stop.stationId);
+            if (calls) {
+                final long pid = stop.resolvePlatform(isUp, carCount);
+                if (pid != 0L) {
+                    out.add(pid);
+                }
+            }
+            if (destinationStationId != 0L && stop.stationId == destinationStationId) {
+                break;
+            }
+        }
+        return out;
+    }
+
+    /**
+     * Converts local wall-clock seconds from midnight into MTR's {@code Depot.departures}
+     * millisecond value (matching YMTR {@code EditDepotScreen}'s {@code Calendar} convention).
+     */
+    public static int localSecondsToMtrDepartureMillis(int secondsFromMidnight) {
+        final int norm = DiagramTrip.normalizeSeconds(secondsFromMidnight);
+        final java.util.Calendar cal = java.util.Calendar.getInstance();
+        cal.set(java.util.Calendar.HOUR_OF_DAY, norm / 3600);
+        cal.set(java.util.Calendar.MINUTE, (norm % 3600) / 60);
+        cal.set(java.util.Calendar.SECOND, norm % 60);
+        cal.set(java.util.Calendar.MILLISECOND, 0);
+        int ms = (int) (cal.getTimeInMillis() % Depot.MILLISECONDS_PER_DAY);
+        if (ms < 0) ms += Depot.MILLISECONDS_PER_DAY;
+        return ms;
+    }
+
+    private static String resolveDestinationLabel(StationDataSnapshot snapshot,
+                                                  RailwayData rd,
+                                                  DiagramTrip trip,
+                                                  LineRecord line) {
+        if (!trip.customDestination.isEmpty()) {
+            return trip.customDestination;
+        }
+        long targetStationId = trip.destinationStationId;
+        if (targetStationId == 0L && !line.stops.isEmpty()) {
+            final LineStop last = trip.isUp ? line.stops.get(0) : line.stops.get(line.stops.size() - 1);
+            if (last != null) targetStationId = last.stationId;
+        }
+        if (targetStationId != 0L) {
+            if (snapshot != null) {
+                final StationRecord rec = snapshot.station(targetStationId);
+                if (rec != null) {
+                    final String bi = rec.names.toMtrBilingual();
+                    if (!bi.isEmpty()) return bi;
+                }
+            }
+            if (rd != null) {
+                final Station st = rd.dataCache.stationIdMap.get(targetStationId);
+                if (st != null && st.name != null && !st.name.isEmpty()) {
+                    return st.name;
+                }
+            }
+        }
+        return "";
+    }
+
+    private static String formatDiagramRouteName(String baseName, String destLabel, int carCount) {
+        final String base = baseName == null ? "" : baseName.trim();
+        if (destLabel == null || destLabel.isEmpty()) {
+            return formatExpandedRouteName(base, false, false, carCount);
+        }
+        final int dPipe = destLabel.indexOf('|');
+        final String destCjk = dPipe >= 0 ? destLabel.substring(0, dPipe).trim() : destLabel.trim();
+        final String destEn = dPipe >= 0 ? destLabel.substring(dPipe + 1).trim() : destLabel.trim();
+
+        final StringBuilder cjkSuf = new StringBuilder(destCjk).append("行");
+        final StringBuilder enSuf = new StringBuilder("for ").append(destEn);
+        if (carCount > 0) {
+            cjkSuf.append("·").append(carCount).append("両");
+            enSuf.append(" ").append(carCount).append("-Car");
+        }
+        final int bPipe = base.indexOf('|');
+        if (bPipe >= 0) {
+            final String left = base.substring(0, bPipe).trim();
+            final String right = base.substring(bPipe + 1).trim();
+            return left + " (" + cjkSuf + ")|" + right + " (" + enSuf + ")";
+        }
+        return base + " (" + cjkSuf + ")";
     }
 
     private static List<Integer> resolveEffectiveCarCounts(List<LineStop> stops,

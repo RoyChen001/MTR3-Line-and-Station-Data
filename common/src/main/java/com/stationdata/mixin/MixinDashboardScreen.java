@@ -1,5 +1,6 @@
 package com.stationdata.mixin;
 
+import com.stationdata.client.screen.DiagramEditorScreen;
 import com.stationdata.client.screen.LineEditorScreen;
 import com.stationdata.client.screen.StationEditorScreen;
 import mtr.client.ClientData;
@@ -36,7 +37,14 @@ public abstract class MixinDashboardScreen extends Screen {
     private Button buttonTabRoutes;
 
     @Shadow(remap = false)
+    @Final
+    private Button buttonTabDepots;
+
+    @Shadow(remap = false)
     private Route editingRoute;
+
+    @Shadow(remap = false)
+    private AreaBase editingArea;
 
     @Shadow(remap = false)
     @Final
@@ -44,6 +52,9 @@ public abstract class MixinDashboardScreen extends Screen {
 
     @Unique
     private Button stationdata$buttonEditLines;
+
+    @Unique
+    private Button stationdata$buttonEditDiagrams;
 
     protected MixinDashboardScreen(Component title) {
         super(title);
@@ -55,6 +66,12 @@ public abstract class MixinDashboardScreen extends Screen {
         this.stationdata$buttonEditLines = this.addRenderableWidget(
                 Button.builder(Component.translatable("gui.stationdata.dashboard.edit_lines"), b ->
                         Minecraft.getInstance().setScreen(new LineEditorScreen((Screen) (Object) this)))
+                        .bounds(0, btnY, 144, 20)
+                        .build()
+        );
+        this.stationdata$buttonEditDiagrams = this.addRenderableWidget(
+                Button.builder(Component.translatable("gui.stationdata.dashboard.edit_diagrams"), b ->
+                        Minecraft.getInstance().setScreen(new DiagramEditorScreen((Screen) (Object) this)))
                         .bounds(0, btnY, 144, 20)
                         .build()
         );
@@ -85,14 +102,25 @@ public abstract class MixinDashboardScreen extends Screen {
 
     @Unique
     private void stationdata$updateEditLinesButton() {
-        if (this.stationdata$buttonEditLines == null) {
-            return;
+        final boolean hasPerm = ClientData.hasPermission();
+        final int btnY = Math.max(20, this.height - 40);
+        boolean anyCustomShown = false;
+
+        if (this.stationdata$buttonEditLines != null) {
+            final boolean onRoutesTab = this.buttonTabRoutes != null && !this.buttonTabRoutes.active;
+            final boolean showLines = onRoutesTab && this.editingRoute == null && hasPerm;
+            this.stationdata$buttonEditLines.visible = showLines;
+            this.stationdata$buttonEditLines.setPosition(0, btnY);
+            if (showLines) anyCustomShown = true;
         }
-        final boolean onRoutesTab = this.buttonTabRoutes != null && !this.buttonTabRoutes.active;
-        final boolean show = onRoutesTab && this.editingRoute == null && ClientData.hasPermission();
-        this.stationdata$buttonEditLines.visible = show;
-        this.stationdata$buttonEditLines.setPosition(0, Math.max(20, this.height - 40));
-        if (show && this.dashboardList != null) {
+        if (this.stationdata$buttonEditDiagrams != null) {
+            final boolean onDepotsTab = this.buttonTabDepots != null && !this.buttonTabDepots.active;
+            final boolean showDiagrams = onDepotsTab && this.editingArea == null && hasPerm;
+            this.stationdata$buttonEditDiagrams.visible = showDiagrams;
+            this.stationdata$buttonEditDiagrams.setPosition(0, btnY);
+            if (showDiagrams) anyCustomShown = true;
+        }
+        if (anyCustomShown && this.dashboardList != null) {
             this.dashboardList.height = Math.max(40, this.height - 60);
         }
     }

@@ -520,15 +520,19 @@ public final class LineEditorScreen extends Screen {
             initServicesTab(rx, contentTop, rw, contentBottom);
         }
 
-        // Bottom bar: Save & Sync to MTR, Delete, Back
+        // Bottom bar: Save & Sync to MTR, Diagram, Delete, Back
         final int cx = this.width / 2;
         addRenderableWidget(Button.builder(Component.translatable("gui.stationdata.lines.save_sync"), b -> saveCurrentLine())
-                .bounds(cx - 146, bottomY, 114, 20).build());
+                .bounds(cx - 166, bottomY, 110, 20).build());
+        final Button diagramBtn = addRenderableWidget(Button.builder(Component.translatable("gui.stationdata.dashboard.edit_diagrams"), b ->
+                Minecraft.getInstance().setScreen(new DiagramEditorScreen(this, selectedLineId)))
+                .bounds(cx - 52, bottomY, 76, 20).build());
+        diagramBtn.active = !selectedLineId.isEmpty() && workingLines.containsKey(selectedLineId);
         final Button deleteBtn = addRenderableWidget(Button.builder(Component.translatable("gui.stationdata.lines.delete"), b -> deleteCurrentLine())
-                .bounds(cx - 26, bottomY, 76, 20).build());
+                .bounds(cx + 28, bottomY, 68, 20).build());
         deleteBtn.active = !selectedLineId.isEmpty() && workingLines.containsKey(selectedLineId);
         addRenderableWidget(Button.builder(Component.translatable("gui.stationdata.lines.back"), b -> onClose())
-                .bounds(cx + 56, bottomY, 76, 20).build());
+                .bounds(cx + 100, bottomY, 66, 20).build());
     }
 
     private void initBasicTab(int rx, int y0, int rw) {

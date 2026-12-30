@@ -36,6 +36,14 @@ public final class StationDataMod {
                 StationDataPackets.PACKET_DELETE_LINE_C2S,
                 StationDataNetwork::receiveDeleteLineC2S
         );
+        Registry.registerNetworkReceiver(
+                StationDataPackets.PACKET_SAVE_DIAGRAM_C2S,
+                StationDataNetwork::receiveSaveDiagramC2S
+        );
+        Registry.registerNetworkReceiver(
+                StationDataPackets.PACKET_DELETE_DIAGRAM_C2S,
+                StationDataNetwork::receiveDeleteDiagramC2S
+        );
 
         CommandRegistrationEvent.EVENT.register((dispatcher, registryAccess, selection) ->
                 StationDataCommands.register(dispatcher));

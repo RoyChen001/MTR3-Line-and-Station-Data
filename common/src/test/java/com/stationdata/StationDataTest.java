@@ -9,6 +9,10 @@ import com.stationdata.api.StationView;
 import com.stationdata.core.StationDataNetwork;
 import com.stationdata.core.StationDataRuntime;
 import com.stationdata.core.StationDataStore;
+import com.stationdata.core.StationMtrBridge;
+import com.stationdata.data.DiagramPattern;
+import com.stationdata.data.DiagramRecord;
+import com.stationdata.data.DiagramTrip;
 import com.stationdata.data.LineRecord;
 import com.stationdata.data.LineService;
 import com.stationdata.data.LineStop;
@@ -287,5 +291,66 @@ class StationDataTest {
         store.upsertStationWithBidirectionalLinks(a.withConnectedStationIds(List.of(102L)));
         assertTrue(store.removeStation(102L));
         assertTrue(store.snapshot().station(101L).connectedStationIds.isEmpty());
+    }
+
+    @Test
+    void diagramPatternExpansionPersistenceAndPartialDestinationPlatforms(@TempDir Path tmp) throws Exception {
+        // 1. Repeating cycle pattern expansion (07:00..08:00 every 20 min, 2 slots per cycle)
+        final DiagramPattern.PatternSlot slotExp = new DiagramPattern.PatternSlot(
+                0, "svc_exp", false, 10, 0L, 0L, "", "M", 701, 2
+        );
+        final DiagramPattern.PatternSlot slotLoc = new DiagramPattern.PatternSlot(
+                5 * 60, "svc_loc", false, 8, 0L, 300L, "", "K", 702, 2
+        );
+        final DiagramPattern pat = new DiagramPattern(
+                "pat_rush", "早高峰", 7 * 3600, 8 * 3600, 20 * 60, List.of(slotExp, slotLoc)
+        );
+        final List<DiagramTrip> expanded = pat.expandToTrips();
+        // Cycles at 07:00 (2), 07:20 (2), 07:40 (2), 08:00 (only +0m fits <= 08:00 -> 1) = 7 trips
+        assertEquals(7, expanded.size());
+        assertEquals(7 * 3600, expanded.get(0).departureSeconds);
+        assertEquals("701M", expanded.get(0).trainNumber);
+        assertEquals(7 * 3600 + 300, expanded.get(1).departureSeconds);
+        assertEquals("702K", expanded.get(1).trainNumber);
+        assertEquals(300L, expanded.get(1).destinationStationId);
+
+        // 2. Partial origin..destination platform resolution
+        final List<LineStop> stops = List.of(
+                new LineStop(100L, 1001L, 1002L),
+                new LineStop(200L, 2001L, 2002L),
+                new LineStop(300L, 3001L, 3002L),
+                new LineStop(400L, 4001L, 4002L)
+        );
+        // Short-turn local terminating at station 300
+        final List<Long> shortDown = StationMtrBridge.resolveDiagramPlatformSequence(
+                stops, Collections.emptySet(), false, 0, 0L, 300L
+        );
+        assertEquals(List.of(1001L, 2001L, 3001L), shortDown);
+        // Express skipping station 200 in up direction from 400 to 100
+        final List<Long> expUp = StationMtrBridge.resolveDiagramPlatformSequence(
+                stops, Set.of(100L, 300L, 400L), true, 0, 400L, 100L
+        );
+        assertEquals(List.of(4002L, 3002L, 1002L), expUp);
+
+        // 3. Persistence & GZIP bundle round-trip
+        final StationDataStore store = new StationDataStore(tmp);
+        store.loadFromDisk();
+        final DiagramRecord dia = new DiagramRecord(
+                "dia_weekday", "line_jy", "平日ダイヤ", true,
+                expanded, List.of(pat),
+                Map.of("k1", 5001L), Map.of("k1", 6001L)
+        );
+        store.replaceDiagram(dia);
+
+        final byte[] gz = StationDataNetwork.gzip(store.snapshot().toBundleJson());
+        final StationDataSnapshot decoded = StationDataSnapshot.fromBundleJson(StationDataNetwork.gunzip(gz));
+        assertNotNull(decoded.diagram("dia_weekday"));
+        assertEquals(7, decoded.diagram("dia_weekday").trips.size());
+        assertEquals(1, decoded.diagram("dia_weekday").patterns.size());
+        assertEquals(6001L, decoded.diagram("dia_weekday").depotBindings.get("k1"));
+
+        final StationDataStore reloaded = new StationDataStore(tmp);
+        reloaded.loadFromDisk();
+        assertEquals(dia, reloaded.snapshot().diagram("dia_weekday"));
     }
 }

@@ -1,0 +1,174 @@
+package com.stationdata.data;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Objects;
+import java.util.UUID;
+
+/**
+ * Repeating timetable cycle template (周期排班模板 / パターンダイヤ), e.g.:
+ * "07:00 - 09:00 every 15 min: +00m Express (Tokyo), +04m Local (Shinagawa), +09m Rapid (Shinjuku)".
+ *
+ * <p>Expands into independent {@link DiagramTrip} instances so individual departures can still be
+ * customized afterward without breaking the rest of the cycle.
+ */
+public final class DiagramPattern {
+
+    public static final class PatternSlot {
+        public final int offsetSeconds;
+        public final String serviceId;
+        public final boolean isUp;
+        public final int carCount;
+        public final long originStationId;
+        public final long destinationStationId;
+        public final String customDestination;
+        public final String trainNumberPrefix;
+        public final int startNumber;
+        public final int numberStep;
+
+        public PatternSlot(int offsetSeconds,
+                           String serviceId,
+                           boolean isUp,
+                           int carCount,
+                           long originStationId,
+                           long destinationStationId,
+                           String customDestination,
+                           String trainNumberPrefix,
+                           int startNumber,
+                           int numberStep) {
+            this.offsetSeconds = Math.max(0, offsetSeconds);
+            this.serviceId = serviceId == null ? "" : serviceId.trim();
+            this.isUp = isUp;
+            this.carCount = Math.max(0, carCount);
+            this.originStationId = originStationId;
+            this.destinationStationId = destinationStationId;
+            this.customDestination = customDestination == null ? "" : customDestination.trim();
+            this.trainNumberPrefix = trainNumberPrefix == null ? "" : trainNumberPrefix.trim();
+            this.startNumber = Math.max(0, startNumber);
+            this.numberStep = numberStep == 0 ? 2 : numberStep;
+        }
+
+        @Override
+        public boolean equals(Object o) {
+            if (this == o) return true;
+            if (!(o instanceof PatternSlot that)) return false;
+            return offsetSeconds == that.offsetSeconds
+                    && isUp == that.isUp
+                    && carCount == that.carCount
+                    && originStationId == that.originStationId
+                    && destinationStationId == that.destinationStationId
+                    && startNumber == that.startNumber
+                    && numberStep == that.numberStep
+                    && serviceId.equals(that.serviceId)
+                    && customDestination.equals(that.customDestination)
+                    && trainNumberPrefix.equals(that.trainNumberPrefix);
+        }
+
+        @Override
+        public int hashCode() {
+            return Objects.hash(offsetSeconds, serviceId, isUp, carCount, originStationId,
+                    destinationStationId, customDestination, trainNumberPrefix, startNumber, numberStep);
+        }
+    }
+
+    public final String patternId;
+    public final String name;
+    public final int startSeconds;
+    public final int endSeconds;
+    public final int intervalSeconds;
+    public final List<PatternSlot> slots;
+
+    public DiagramPattern(String patternId,
+                          String name,
+                          int startSeconds,
+                          int endSeconds,
+                          int intervalSeconds,
+                          List<PatternSlot> slots) {
+        final String pid = patternId == null ? "" : patternId.trim();
+        this.patternId = pid.isEmpty() ? newPatternId() : pid;
+        this.name = name == null ? "" : name.trim();
+        this.startSeconds = DiagramTrip.normalizeSeconds(startSeconds);
+        this.endSeconds = DiagramTrip.normalizeSeconds(endSeconds);
+        this.intervalSeconds = Math.max(60, intervalSeconds);
+
+        final List<PatternSlot> copy = new ArrayList<>();
+        if (slots != null) {
+            for (PatternSlot s : slots) {
+                if (s != null) copy.add(s);
+            }
+        }
+        this.slots = Collections.unmodifiableList(copy);
+    }
+
+    public static String newPatternId() {
+        return "pat_" + UUID.randomUUID().toString().replace("-", "").substring(0, 8);
+    }
+
+    /**
+     * Expands this repeating cycle template into independent {@link DiagramTrip} instances.
+     * Supports windows where {@code endSeconds >= startSeconds} (inclusive of endSeconds).
+     */
+    public List<DiagramTrip> expandToTrips() {
+        if (slots.isEmpty() || intervalSeconds <= 0) {
+            return Collections.emptyList();
+        }
+        final int effectiveEnd = endSeconds >= startSeconds ? endSeconds : startSeconds;
+        final List<DiagramTrip> out = new ArrayList<>();
+        int cycleIdx = 0;
+        for (int base = startSeconds; base <= effectiveEnd && out.size() < 2000; base += intervalSeconds) {
+            for (PatternSlot slot : slots) {
+                final int dep = base + slot.offsetSeconds;
+                if (dep > effectiveEnd || dep >= DiagramTrip.SECONDS_PER_DAY) {
+                    continue;
+                }
+                final String trainNo = formatTrainNumber(slot, cycleIdx);
+                out.add(new DiagramTrip(
+                        DiagramTrip.newTripId(),
+                        trainNo,
+                        slot.serviceId,
+                        slot.isUp,
+                        slot.carCount,
+                        slot.originStationId,
+                        slot.destinationStationId,
+                        dep,
+                        slot.customDestination,
+                        patternId
+                ));
+            }
+            cycleIdx++;
+        }
+        out.sort((a, b) -> Integer.compare(a.departureSeconds, b.departureSeconds));
+        return out;
+    }
+
+    private static String formatTrainNumber(PatternSlot slot, int cycleIdx) {
+        if (slot.trainNumberPrefix.isEmpty() && slot.startNumber <= 0) {
+            return "";
+        }
+        if (slot.startNumber > 0) {
+            final int num = slot.startNumber + cycleIdx * slot.numberStep;
+            return slot.trainNumberPrefix.isEmpty()
+                    ? String.valueOf(num)
+                    : num + slot.trainNumberPrefix;
+        }
+        return slot.trainNumberPrefix + (cycleIdx + 1);
+    }
+
+    @Override
+    public boolean equals(Object o) {
+        if (this == o) return true;
+        if (!(o instanceof DiagramPattern that)) return false;
+        return startSeconds == that.startSeconds
+                && endSeconds == that.endSeconds
+                && intervalSeconds == that.intervalSeconds
+                && patternId.equals(that.patternId)
+                && name.equals(that.name)
+                && slots.equals(that.slots);
+    }
+
+    @Override
+    public int hashCode() {
+        return Objects.hash(patternId, name, startSeconds, endSeconds, intervalSeconds, slots);
+    }
+}

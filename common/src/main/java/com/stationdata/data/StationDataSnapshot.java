@@ -27,11 +27,19 @@ public final class StationDataSnapshot {
     public final long version;
     public final Map<Long, StationRecord> stations;
     public final Map<String, LineRecord> lines;
+    public final Map<String, DiagramRecord> diagrams;
 
     private final Map<Long, LineRecord> routeIdToLine;
     private final Map<Long, LineService> routeIdToService;
 
     public StationDataSnapshot(long version, Map<Long, StationRecord> stations, Map<String, LineRecord> lines) {
+        this(version, stations, lines, Collections.emptyMap());
+    }
+
+    public StationDataSnapshot(long version,
+                               Map<Long, StationRecord> stations,
+                               Map<String, LineRecord> lines,
+                               Map<String, DiagramRecord> diagrams) {
         this.version = version;
 
         final Map<Long, StationRecord> stCopy = new LinkedHashMap<>();
@@ -49,6 +57,16 @@ public final class StationDataSnapshot {
             }
         }
         this.lines = Collections.unmodifiableMap(lnCopy);
+
+        final Map<String, DiagramRecord> diaCopy = new LinkedHashMap<>();
+        if (diagrams != null) {
+            for (DiagramRecord rec : diagrams.values()) {
+                if (rec != null && !rec.diagramId.isEmpty()) {
+                    diaCopy.put(rec.diagramId, rec);
+                }
+            }
+        }
+        this.diagrams = Collections.unmodifiableMap(diaCopy);
 
         final Map<Long, LineRecord> routeLineIndex = new HashMap<>();
         final Map<Long, LineService> routeServiceIndex = new HashMap<>();
@@ -90,6 +108,27 @@ public final class StationDataSnapshot {
         return routeId == 0L ? null : routeIdToService.get(routeId);
     }
 
+    public DiagramRecord diagram(String diagramId) {
+        if (diagramId == null || diagramId.isBlank()) {
+            return null;
+        }
+        return diagrams.get(diagramId.trim());
+    }
+
+    public List<DiagramRecord> diagramsForLine(String lineId) {
+        if (lineId == null || lineId.isBlank()) {
+            return Collections.emptyList();
+        }
+        final String lid = lineId.trim();
+        final List<DiagramRecord> out = new ArrayList<>();
+        for (DiagramRecord d : diagrams.values()) {
+            if (lid.equals(d.lineId)) {
+                out.add(d);
+            }
+        }
+        return Collections.unmodifiableList(out);
+    }
+
     // ------------------------------------------------------------------
     // JSON Serialization (stations.json, lines.json, and network bundle)
     // ------------------------------------------------------------------
@@ -104,11 +143,18 @@ public final class StationDataSnapshot {
         return GSON.toJson(root);
     }
 
+    public String diagramsToJson() {
+        final JsonObject root = new JsonObject();
+        root.add("diagrams", diagramsToJsonObject(this.diagrams));
+        return GSON.toJson(root);
+    }
+
     public String toBundleJson() {
         final JsonObject root = new JsonObject();
         root.addProperty("version", version);
         root.add("stations", stationsToJsonObject(this.stations));
         root.add("lines", linesToJsonObject(this.lines));
+        root.add("diagrams", diagramsToJsonObject(this.diagrams));
         return GSON.toJson(root);
     }
 
@@ -124,7 +170,10 @@ public final class StationDataSnapshot {
         final Map<String, LineRecord> ln = root.has("lines") && root.get("lines").isJsonObject()
                 ? parseLinesObject(root.getAsJsonObject("lines"))
                 : Collections.emptyMap();
-        return new StationDataSnapshot(ver, st, ln);
+        final Map<String, DiagramRecord> dia = root.has("diagrams") && root.get("diagrams").isJsonObject()
+                ? parseDiagramsObject(root.getAsJsonObject("diagrams"))
+                : Collections.emptyMap();
+        return new StationDataSnapshot(ver, st, ln, dia);
     }
 
     public static Map<Long, StationRecord> parseStationsJson(String json) {
@@ -512,6 +561,193 @@ public final class StationDataSnapshot {
                 continue;
             }
             out.put(lineId, parseLineEntry(lineId, entry.getValue().getAsJsonObject()));
+        }
+        return out;
+    }
+
+    public static Map<String, DiagramRecord> parseDiagramsJson(String json) {
+        if (json == null || json.isBlank()) {
+            return new LinkedHashMap<>();
+        }
+        final JsonElement parsed = JsonParser.parseString(json);
+        if (!parsed.isJsonObject()) {
+            return new LinkedHashMap<>();
+        }
+        final JsonObject obj = parsed.getAsJsonObject();
+        if (obj.has("diagrams") && obj.get("diagrams").isJsonObject()) {
+            return parseDiagramsObject(obj.getAsJsonObject("diagrams"));
+        }
+        return parseDiagramsObject(obj);
+    }
+
+    public static JsonObject diagramsToJsonObject(Map<String, DiagramRecord> diagrams) {
+        final JsonObject obj = new JsonObject();
+        for (DiagramRecord rec : diagrams.values()) {
+            obj.add(rec.diagramId, diagramToJson(rec));
+        }
+        return obj;
+    }
+
+    public static JsonObject diagramToJson(DiagramRecord rec) {
+        final JsonObject o = new JsonObject();
+        o.addProperty("lineId", rec.lineId);
+        o.addProperty("name", rec.name);
+        o.addProperty("active", rec.active);
+
+        final JsonArray tripsArr = new JsonArray();
+        for (DiagramTrip t : rec.trips) {
+            final JsonObject to = new JsonObject();
+            to.addProperty("tripId", t.tripId);
+            if (!t.trainNumber.isEmpty()) to.addProperty("trainNumber", t.trainNumber);
+            to.addProperty("serviceId", t.serviceId);
+            to.addProperty("isUp", t.isUp);
+            if (t.carCount > 0) to.addProperty("carCount", t.carCount);
+            if (t.originStationId != 0L) to.addProperty("originStationId", t.originStationId);
+            if (t.destinationStationId != 0L) to.addProperty("destinationStationId", t.destinationStationId);
+            to.addProperty("departureSeconds", t.departureSeconds);
+            if (!t.customDestination.isEmpty()) to.addProperty("customDestination", t.customDestination);
+            if (!t.patternGroupId.isEmpty()) to.addProperty("patternGroupId", t.patternGroupId);
+            tripsArr.add(to);
+        }
+        o.add("trips", tripsArr);
+
+        final JsonArray patArr = new JsonArray();
+        for (DiagramPattern p : rec.patterns) {
+            final JsonObject po = new JsonObject();
+            po.addProperty("patternId", p.patternId);
+            po.addProperty("name", p.name);
+            po.addProperty("startSeconds", p.startSeconds);
+            po.addProperty("endSeconds", p.endSeconds);
+            po.addProperty("intervalSeconds", p.intervalSeconds);
+            final JsonArray slotArr = new JsonArray();
+            for (DiagramPattern.PatternSlot s : p.slots) {
+                final JsonObject so = new JsonObject();
+                so.addProperty("offsetSeconds", s.offsetSeconds);
+                so.addProperty("serviceId", s.serviceId);
+                so.addProperty("isUp", s.isUp);
+                if (s.carCount > 0) so.addProperty("carCount", s.carCount);
+                if (s.originStationId != 0L) so.addProperty("originStationId", s.originStationId);
+                if (s.destinationStationId != 0L) so.addProperty("destinationStationId", s.destinationStationId);
+                if (!s.customDestination.isEmpty()) so.addProperty("customDestination", s.customDestination);
+                if (!s.trainNumberPrefix.isEmpty()) so.addProperty("trainNumberPrefix", s.trainNumberPrefix);
+                if (s.startNumber > 0) so.addProperty("startNumber", s.startNumber);
+                if (s.numberStep != 2) so.addProperty("numberStep", s.numberStep);
+                slotArr.add(so);
+            }
+            po.add("slots", slotArr);
+            patArr.add(po);
+        }
+        o.add("patterns", patArr);
+
+        if (!rec.routeBindings.isEmpty()) {
+            final JsonObject rb = new JsonObject();
+            for (Map.Entry<String, Long> e : rec.routeBindings.entrySet()) {
+                rb.addProperty(e.getKey(), e.getValue());
+            }
+            o.add("routeBindings", rb);
+        }
+        if (!rec.depotBindings.isEmpty()) {
+            final JsonObject db = new JsonObject();
+            for (Map.Entry<String, Long> e : rec.depotBindings.entrySet()) {
+                db.addProperty(e.getKey(), e.getValue());
+            }
+            o.add("depotBindings", db);
+        }
+        return o;
+    }
+
+    public static DiagramRecord parseDiagramEntry(String diagramId, JsonObject o) {
+        final String lineId = optString(o, "lineId");
+        final String name = optString(o, "name");
+        final boolean active = optBoolean(o, "active", true);
+
+        final List<DiagramTrip> trips = new ArrayList<>();
+        if (o.has("trips") && o.get("trips").isJsonArray()) {
+            for (JsonElement elem : o.getAsJsonArray("trips")) {
+                if (!elem.isJsonObject()) continue;
+                final JsonObject to = elem.getAsJsonObject();
+                trips.add(new DiagramTrip(
+                        optString(to, "tripId"),
+                        optString(to, "trainNumber"),
+                        optString(to, "serviceId"),
+                        optBoolean(to, "isUp", false),
+                        optInt(to, "carCount", 0),
+                        optLong(to, "originStationId"),
+                        optLong(to, "destinationStationId"),
+                        optInt(to, "departureSeconds", 0),
+                        optString(to, "customDestination"),
+                        optString(to, "patternGroupId")
+                ));
+            }
+        }
+
+        final List<DiagramPattern> patterns = new ArrayList<>();
+        if (o.has("patterns") && o.get("patterns").isJsonArray()) {
+            for (JsonElement elem : o.getAsJsonArray("patterns")) {
+                if (!elem.isJsonObject()) continue;
+                final JsonObject po = elem.getAsJsonObject();
+                final List<DiagramPattern.PatternSlot> slots = new ArrayList<>();
+                if (po.has("slots") && po.get("slots").isJsonArray()) {
+                    for (JsonElement se : po.getAsJsonArray("slots")) {
+                        if (!se.isJsonObject()) continue;
+                        final JsonObject so = se.getAsJsonObject();
+                        slots.add(new DiagramPattern.PatternSlot(
+                                optInt(so, "offsetSeconds", 0),
+                                optString(so, "serviceId"),
+                                optBoolean(so, "isUp", false),
+                                optInt(so, "carCount", 0),
+                                optLong(so, "originStationId"),
+                                optLong(so, "destinationStationId"),
+                                optString(so, "customDestination"),
+                                optString(so, "trainNumberPrefix"),
+                                optInt(so, "startNumber", 0),
+                                optInt(so, "numberStep", 2)
+                        ));
+                    }
+                }
+                patterns.add(new DiagramPattern(
+                        optString(po, "patternId"),
+                        optString(po, "name"),
+                        optInt(po, "startSeconds", 6 * 3600),
+                        optInt(po, "endSeconds", 9 * 3600),
+                        optInt(po, "intervalSeconds", 600),
+                        slots
+                ));
+            }
+        }
+
+        final Map<String, Long> routeBindings = new LinkedHashMap<>();
+        if (o.has("routeBindings") && o.get("routeBindings").isJsonObject()) {
+            for (Map.Entry<String, JsonElement> e : o.getAsJsonObject("routeBindings").entrySet()) {
+                try {
+                    final long v = e.getValue().getAsLong();
+                    if (v != 0L) routeBindings.put(e.getKey().trim(), v);
+                } catch (Exception ignored) {
+                }
+            }
+        }
+        final Map<String, Long> depotBindings = new LinkedHashMap<>();
+        if (o.has("depotBindings") && o.get("depotBindings").isJsonObject()) {
+            for (Map.Entry<String, JsonElement> e : o.getAsJsonObject("depotBindings").entrySet()) {
+                try {
+                    final long v = e.getValue().getAsLong();
+                    if (v != 0L) depotBindings.put(e.getKey().trim(), v);
+                } catch (Exception ignored) {
+                }
+            }
+        }
+
+        return new DiagramRecord(diagramId, lineId, name, active, trips, patterns, routeBindings, depotBindings);
+    }
+
+    private static Map<String, DiagramRecord> parseDiagramsObject(JsonObject obj) {
+        final Map<String, DiagramRecord> out = new LinkedHashMap<>();
+        for (Map.Entry<String, JsonElement> entry : obj.entrySet()) {
+            final String did = entry.getKey().trim();
+            if (did.isEmpty() || did.startsWith("_") || !entry.getValue().isJsonObject()) {
+                continue;
+            }
+            out.put(did, parseDiagramEntry(did, entry.getValue().getAsJsonObject()));
         }
         return out;
     }

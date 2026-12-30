@@ -1,5 +1,6 @@
 package com.stationdata.core;
 
+import com.stationdata.data.DiagramRecord;
 import com.stationdata.data.LineRecord;
 import com.stationdata.data.LineService;
 import com.stationdata.data.LocalizedNames;
@@ -33,6 +34,7 @@ public final class StationDataStore {
 
     public static final String STATIONS_FILE = "stations.json";
     public static final String LINES_FILE = "lines.json";
+    public static final String DIAGRAMS_FILE = "diagrams.json";
 
     /** Minimal snapshot of one MTR Station used during real-time reconciliation. */
     public static final class MtrStationBrief {
@@ -68,6 +70,7 @@ public final class StationDataStore {
     private final AtomicLong versionCounter = new AtomicLong(0L);
     private final Map<Long, StationRecord> stations = new LinkedHashMap<>();
     private final Map<String, LineRecord> lines = new LinkedHashMap<>();
+    private final Map<String, DiagramRecord> diagrams = new LinkedHashMap<>();
     private final Map<Long, String> routeIdToLineId = new HashMap<>();
     private volatile StationDataSnapshot snapshot = StationDataSnapshot.EMPTY;
 
@@ -90,6 +93,7 @@ public final class StationDataStore {
         Files.createDirectories(dataDir);
         stations.clear();
         lines.clear();
+        diagrams.clear();
 
         final Path stPath = dataDir.resolve(STATIONS_FILE);
         if (Files.isRegularFile(stPath)) {
@@ -103,12 +107,21 @@ public final class StationDataStore {
             lines.putAll(StationDataSnapshot.parseLinesJson(raw));
         }
 
+        final Path diaPath = dataDir.resolve(DIAGRAMS_FILE);
+        if (Files.isRegularFile(diaPath)) {
+            final String raw = Files.readString(diaPath, StandardCharsets.UTF_8);
+            diagrams.putAll(StationDataSnapshot.parseDiagramsJson(raw));
+        }
+
         rebuildSnapshot();
         if (!Files.exists(stPath)) {
             writeStationsFile();
         }
         if (!Files.exists(lnPath)) {
             writeLinesFile();
+        }
+        if (!Files.exists(diaPath)) {
+            writeDiagramsFile();
         }
         return snapshot;
     }
@@ -419,6 +432,35 @@ public final class StationDataStore {
         return true;
     }
 
+    public synchronized StationDataSnapshot replaceDiagram(DiagramRecord record) throws IOException {
+        Objects.requireNonNull(record, "record");
+        if (record.active && !record.lineId.isEmpty()) {
+            for (Map.Entry<String, DiagramRecord> e : new ArrayList<>(diagrams.entrySet())) {
+                final DiagramRecord other = e.getValue();
+                if (record.lineId.equals(other.lineId) && !other.diagramId.equals(record.diagramId) && other.active) {
+                    diagrams.put(other.diagramId, other.withActive(false));
+                }
+            }
+        }
+        diagrams.put(record.diagramId, record);
+        rebuildSnapshot();
+        writeDiagramsFile();
+        return snapshot;
+    }
+
+    public synchronized boolean removeDiagram(String diagramId) throws IOException {
+        if (diagramId == null || diagramId.isBlank()) {
+            return false;
+        }
+        final DiagramRecord removed = diagrams.remove(diagramId.trim());
+        if (removed == null) {
+            return false;
+        }
+        rebuildSnapshot();
+        writeDiagramsFile();
+        return true;
+    }
+
     private void rebuildSnapshot() {
         routeIdToLineId.clear();
         for (LineRecord line : lines.values()) {
@@ -429,7 +471,12 @@ public final class StationDataStore {
             }
         }
         final long nextVer = versionCounter.incrementAndGet();
-        this.snapshot = new StationDataSnapshot(nextVer, new LinkedHashMap<>(stations), new LinkedHashMap<>(lines));
+        this.snapshot = new StationDataSnapshot(
+                nextVer,
+                new LinkedHashMap<>(stations),
+                new LinkedHashMap<>(lines),
+                new LinkedHashMap<>(diagrams)
+        );
     }
 
     private void writeStationsFile() throws IOException {
@@ -438,6 +485,10 @@ public final class StationDataStore {
 
     private void writeLinesFile() throws IOException {
         writeAtomically(dataDir.resolve(LINES_FILE), snapshot.linesToJson());
+    }
+
+    private void writeDiagramsFile() throws IOException {
+        writeAtomically(dataDir.resolve(DIAGRAMS_FILE), snapshot.diagramsToJson());
     }
 
     private static void writeAtomically(Path target, String content) throws IOException {

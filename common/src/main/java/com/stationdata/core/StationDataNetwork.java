@@ -4,6 +4,7 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.stationdata.StationDataMod;
 import com.stationdata.StationDataPackets;
+import com.stationdata.data.DiagramRecord;
 import com.stationdata.data.LineRecord;
 import com.stationdata.data.LineService;
 import com.stationdata.data.StationDataSnapshot;
@@ -92,6 +93,94 @@ public final class StationDataNetwork {
         final FriendlyByteBuf buf = new FriendlyByteBuf(Unpooled.buffer(32));
         buf.writeUtf(lineId == null ? "" : lineId.trim());
         RegistryClient.sendToServer(StationDataPackets.PACKET_DELETE_LINE_C2S, buf);
+    }
+
+    public static void sendSaveDiagramC2S(DiagramRecord record, boolean syncToMtr) {
+        final JsonObject payload = new JsonObject();
+        payload.addProperty("diagramId", record.diagramId);
+        payload.addProperty("syncToMtr", syncToMtr);
+        payload.add("diagram", StationDataSnapshot.diagramToJson(record));
+        final byte[] gz = gzip(StationDataSnapshot.GSON.toJson(payload));
+        final FriendlyByteBuf buf = new FriendlyByteBuf(Unpooled.buffer(gz.length + 8));
+        buf.writeByteArray(gz);
+        RegistryClient.sendToServer(StationDataPackets.PACKET_SAVE_DIAGRAM_C2S, buf);
+    }
+
+    public static void sendDeleteDiagramC2S(String diagramId) {
+        final FriendlyByteBuf buf = new FriendlyByteBuf(Unpooled.buffer(32));
+        buf.writeUtf(diagramId == null ? "" : diagramId.trim());
+        RegistryClient.sendToServer(StationDataPackets.PACKET_DELETE_DIAGRAM_C2S, buf);
+    }
+
+    public static void receiveSaveDiagramC2S(MinecraftServer server, ServerPlayer player, FriendlyByteBuf packet) {
+        final byte[] compressed = packet.readByteArray(MAX_COMPRESSED_BYTES);
+        server.execute(() -> {
+            if (RailwayData.hasNoPermission(player)) {
+                player.displayClientMessage(Component.literal("[StationData] No permission to edit diagrams."), false);
+                return;
+            }
+            final StationDataStore store = StationDataRuntime.serverStore();
+            if (store == null) {
+                return;
+            }
+            try {
+                final String raw = gunzip(compressed);
+                final JsonObject payload = JsonParser.parseString(raw).getAsJsonObject();
+                final String diagramId = payload.has("diagramId") ? payload.get("diagramId").getAsString().trim() : "";
+                final boolean syncToMtr = !payload.has("syncToMtr") || payload.get("syncToMtr").getAsBoolean();
+                final JsonObject diaObj = payload.getAsJsonObject("diagram");
+                DiagramRecord parsed = StationDataSnapshot.parseDiagramEntry(diagramId, diaObj);
+
+                // Inherit server-side MTR Route & Depot bindings so repeated saves update in-place
+                final StationDataSnapshot curSnap = store.snapshot();
+                final DiagramRecord existing = curSnap.diagram(parsed.diagramId);
+                if (existing != null) {
+                    final java.util.Map<String, Long> mergedRoutes = new java.util.LinkedHashMap<>(existing.routeBindings);
+                    mergedRoutes.putAll(parsed.routeBindings);
+                    final java.util.Map<String, Long> mergedDepots = new java.util.LinkedHashMap<>(existing.depotBindings);
+                    mergedDepots.putAll(parsed.depotBindings);
+                    parsed = parsed.withBindings(mergedRoutes, mergedDepots);
+                }
+
+                if (syncToMtr && parsed.active) {
+                    final LineRecord line = curSnap.line(parsed.lineId);
+                    if (line != null) {
+                        parsed = StationMtrBridge.syncDiagramToMtr(server, player.serverLevel(), curSnap, line, parsed);
+                    }
+                }
+
+                final StationDataSnapshot next = store.replaceDiagram(parsed);
+                StationDataRuntime.updateServerSnapshot(next);
+                broadcastSnapshot(server, next);
+            } catch (Exception e) {
+                StationDataMod.LOGGER.error("[StationData] Failed to save diagram from {}: {}",
+                        player.getName().getString(), e.toString());
+            }
+        });
+    }
+
+    public static void receiveDeleteDiagramC2S(MinecraftServer server, ServerPlayer player, FriendlyByteBuf packet) {
+        final String diagramId = packet.readUtf(128).trim();
+        server.execute(() -> {
+            if (RailwayData.hasNoPermission(player)) {
+                player.displayClientMessage(Component.literal("[StationData] No permission to edit diagrams."), false);
+                return;
+            }
+            final StationDataStore store = StationDataRuntime.serverStore();
+            if (store == null || diagramId.isEmpty()) {
+                return;
+            }
+            try {
+                if (store.removeDiagram(diagramId)) {
+                    final StationDataSnapshot next = store.snapshot();
+                    StationDataRuntime.updateServerSnapshot(next);
+                    broadcastSnapshot(server, next);
+                }
+            } catch (Exception e) {
+                StationDataMod.LOGGER.error("[StationData] Failed to delete diagram '{}' from {}: {}",
+                        diagramId, player.getName().getString(), e.toString());
+            }
+        });
     }
 
     public static void receiveSaveLineC2S(MinecraftServer server, ServerPlayer player, FriendlyByteBuf packet) {
