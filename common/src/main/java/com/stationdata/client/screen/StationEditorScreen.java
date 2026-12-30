@@ -80,6 +80,7 @@ public final class StationEditorScreen extends Screen {
 
     private final Station station;
     private final DashboardScreen dashboardScreen;
+    private final boolean isNewStation;
 
     private int activeTab = TAB_BASIC;
     private int numberingPage = 0;
@@ -101,9 +102,16 @@ public final class StationEditorScreen extends Screen {
     private List<LineRecord> availableLines = new ArrayList<>();
 
     public StationEditorScreen(Station station, DashboardScreen dashboardScreen) {
-        super(Component.translatable("gui.stationdata.editor.title"));
+        this(station, dashboardScreen, false);
+    }
+
+    public StationEditorScreen(Station station, DashboardScreen dashboardScreen, boolean isNewStation) {
+        super(Component.translatable(isNewStation
+                ? "gui.stationdata.editor.title_new"
+                : "gui.stationdata.editor.title"));
         this.station = station;
         this.dashboardScreen = dashboardScreen;
+        this.isNewStation = isNewStation;
 
         final StationDataSnapshot snap = StationDataRuntime.readSnapshot();
         this.availableLines = new ArrayList<>(snap.lines.values());
@@ -163,7 +171,7 @@ public final class StationEditorScreen extends Screen {
         addRenderableWidget(Button.builder(Component.translatable("gui.stationdata.tab.areas"), b -> switchTab(TAB_AREAS))
                 .bounds(left + (tabW + gap) * 2 + 14, top, tabW, 20).build()).active = (activeTab != TAB_AREAS);
 
-        if (dashboardScreen != null) {
+        if (dashboardScreen != null && !isNewStation) {
             addRenderableWidget(Button.builder(Component.translatable("gui.stationdata.tab.exits"), b -> openVanillaExits())
                     .bounds(left + panelW - 84, top, 84, 20).build());
         }
@@ -556,19 +564,21 @@ public final class StationEditorScreen extends Screen {
                 numList
         );
 
-        final String mtrBilingual = names.toMtrBilingual();
-        if (!mtrBilingual.isEmpty()) {
-            station.name = mtrBilingual;
-        }
-        station.color = parsedColor;
-        station.zone = parsedZone;
-        final StationArea bounds = record.enclosingBounds();
-        if (bounds != null) {
-            station.corner1 = new Tuple<>(bounds.minX, bounds.minZ);
-            station.corner2 = new Tuple<>(bounds.maxX, bounds.maxZ);
+        if (!isNewStation) {
+            final String mtrBilingual = names.toMtrBilingual();
+            if (!mtrBilingual.isEmpty()) {
+                station.name = mtrBilingual;
+            }
+            station.color = parsedColor;
+            station.zone = parsedZone;
+            final StationArea bounds = record.enclosingBounds();
+            if (bounds != null) {
+                station.corner1 = new Tuple<>(bounds.minX, bounds.minZ);
+                station.corner2 = new Tuple<>(bounds.maxX, bounds.maxZ);
+            }
         }
 
-        StationDataNetwork.sendSaveStationC2S(record, parsedColor, parsedZone);
+        StationDataNetwork.sendSaveStationC2S(record, parsedColor, parsedZone, isNewStation);
         onClose();
     }
 

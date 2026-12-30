@@ -1,5 +1,6 @@
 {
   "gui.stationdata.editor.title": "Station Editor",
+  "gui.stationdata.editor.title_new": "Create Station",
   "gui.stationdata.tab.basic": "Basic",
   "gui.stationdata.tab.numberings": "Numberings",
   "gui.stationdata.tab.areas": "Areas",

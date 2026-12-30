@@ -1,5 +1,6 @@
 {
   "gui.stationdata.editor.title": "駅情報エディター",
+  "gui.stationdata.editor.title_new": "駅の新規作成",
   "gui.stationdata.tab.basic": "基本情報",
   "gui.stationdata.tab.numberings": "ナンバリング",
   "gui.stationdata.tab.areas": "駅範囲",

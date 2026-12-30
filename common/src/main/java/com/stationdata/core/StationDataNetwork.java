@@ -189,10 +189,15 @@ public final class StationDataNetwork {
     }
 
     public static void sendSaveStationC2S(StationRecord record, int color, int zone) {
+        sendSaveStationC2S(record, color, zone, false);
+    }
+
+    public static void sendSaveStationC2S(StationRecord record, int color, int zone, boolean isNew) {
         final JsonObject payload = new JsonObject();
         payload.addProperty("stationId", record.stationId);
         payload.addProperty("color", color & 0xFFFFFF);
         payload.addProperty("zone", zone);
+        payload.addProperty("isNew", isNew);
         payload.add("station", StationDataSnapshot.stationToJson(record));
         final byte[] gz = gzip(StationDataSnapshot.GSON.toJson(payload));
         final FriendlyByteBuf buf = new FriendlyByteBuf(Unpooled.buffer(gz.length + 8));
@@ -217,6 +222,7 @@ public final class StationDataNetwork {
                 final long stationId = payload.get("stationId").getAsLong();
                 final int color = payload.get("color").getAsInt();
                 final int zone = payload.get("zone").getAsInt();
+                final boolean isNew = payload.has("isNew") && payload.get("isNew").getAsBoolean();
                 final JsonObject stationObj = payload.getAsJsonObject("station");
                 final StationRecord parsed = StationDataSnapshot.parseStationEntry(stationId, stationObj);
 
@@ -227,7 +233,7 @@ public final class StationDataNetwork {
 
                 final StationDataSnapshot next = store.upsertStationWithBidirectionalLinks(withDim);
                 StationDataRuntime.updateServerSnapshot(next);
-                StationMtrBridge.applyStationToMtr(server, level, withDim, color, zone, true);
+                StationMtrBridge.applyStationToMtr(server, level, withDim, color, zone, true, isNew);
                 broadcastSnapshot(server, next);
             } catch (Exception e) {
                 StationDataMod.LOGGER.error("[StationData] Failed to save station from {}: {}",

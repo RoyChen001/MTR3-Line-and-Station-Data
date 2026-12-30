@@ -221,6 +221,16 @@ public final class StationMtrBridge {
                                             Integer newColor,
                                             Integer newZone,
                                             boolean broadcastMtrPackets) {
+        return applyStationToMtr(server, preferredLevel, record, newColor, newZone, broadcastMtrPackets, false);
+    }
+
+    public static boolean applyStationToMtr(MinecraftServer server,
+                                            ServerLevel preferredLevel,
+                                            StationRecord record,
+                                            Integer newColor,
+                                            Integer newZone,
+                                            boolean broadcastMtrPackets,
+                                            boolean createIfMissing) {
         if (server == null || record == null) {
             return false;
         }
@@ -229,6 +239,7 @@ public final class StationMtrBridge {
             ServerLevel targetLevel = null;
             RailwayData targetRd = null;
             Station targetStation = null;
+            boolean created = false;
 
             if (preferredLevel != null) {
                 final RailwayData rd = RailwayData.getInstance(preferredLevel);
@@ -256,12 +267,24 @@ public final class StationMtrBridge {
                     }
                 }
             }
+            if (targetStation == null && createIfMissing) {
+                final ServerLevel createLevel = preferredLevel != null ? preferredLevel : server.overworld();
+                final RailwayData rd = createLevel != null ? RailwayData.getInstance(createLevel) : null;
+                if (rd != null) {
+                    CACHE_TO_LEVEL.put(rd.dataCache, createLevel);
+                    targetLevel = createLevel;
+                    targetRd = rd;
+                    targetStation = new Station(record.stationId);
+                    rd.stations.add(targetStation);
+                    created = true;
+                }
+            }
             if (targetStation == null) {
                 return false;
             }
 
-            final boolean changed = applySingleStationInternal(targetLevel, targetStation, record, newColor, newZone, broadcastMtrPackets);
-            if (changed) {
+            final boolean changed = applySingleStationInternal(targetLevel, targetStation, record, newColor, newZone, broadcastMtrPackets, created);
+            if (changed || created) {
                 targetRd.setDirty();
                 targetRd.dataCache.sync();
             }
@@ -282,7 +305,7 @@ public final class StationMtrBridge {
                 if (st == null) continue;
                 final StationRecord rec = snapshot.station(st.id);
                 if (rec == null) continue;
-                if (applySingleStationInternal(level, st, rec, null, null, broadcastMtrPackets)) {
+                if (applySingleStationInternal(level, st, rec, null, null, broadcastMtrPackets, false)) {
                     anyChanged = true;
                 }
             }
@@ -300,11 +323,12 @@ public final class StationMtrBridge {
                                                       StationRecord record,
                                                       Integer newColor,
                                                       Integer newZone,
-                                                      boolean broadcastMtrPackets) {
+                                                      boolean broadcastMtrPackets,
+                                                      boolean forceBroadcastNameColor) {
         boolean modified = false;
 
         final String targetName = record.names.toMtrBilingual();
-        boolean nameOrColorChanged = false;
+        boolean nameOrColorChanged = forceBroadcastNameColor;
         if (!targetName.isEmpty() && !targetName.equals(station.name)) {
             station.name = targetName;
             nameOrColorChanged = true;

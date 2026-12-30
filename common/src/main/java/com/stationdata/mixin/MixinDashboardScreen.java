@@ -1,8 +1,11 @@
 package com.stationdata.mixin;
 
 import com.stationdata.client.screen.LineEditorScreen;
+import com.stationdata.client.screen.StationEditorScreen;
 import mtr.client.ClientData;
+import mtr.data.AreaBase;
 import mtr.data.Route;
+import mtr.data.Station;
 import mtr.screen.DashboardList;
 import mtr.screen.DashboardScreen;
 import net.minecraft.client.Minecraft;
@@ -18,8 +21,12 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
- * Adds an "编辑线路" (Edit Lines) entry button on MTR's Dashboard Routes tab, opening
- * StationData's standalone {@link LineEditorScreen} without disrupting vanilla list/map behavior.
+ * Intercepts MTR's DashboardScreen:
+ * <ul>
+ *   <li>Takes over new station creation ({@code startEditingArea(Station, true)}) by opening
+ *       {@link StationEditorScreen} directly in creation mode.</li>
+ *   <li>Adds an "Edit Lines" entry button on the Routes tab opening {@link LineEditorScreen}.</li>
+ * </ul>
  */
 @Mixin(DashboardScreen.class)
 public abstract class MixinDashboardScreen extends Screen {
@@ -52,6 +59,14 @@ public abstract class MixinDashboardScreen extends Screen {
                         .build()
         );
         stationdata$updateEditLinesButton();
+    }
+
+    @Inject(method = "startEditingArea", at = @At("HEAD"), cancellable = true, remap = false)
+    private void stationdata$onStartEditingArea(AreaBase editingArea, boolean isNew, CallbackInfo ci) {
+        if (isNew && editingArea instanceof Station station) {
+            ci.cancel();
+            Minecraft.getInstance().setScreen(new StationEditorScreen(station, (DashboardScreen) (Object) this, true));
+        }
     }
 
     @Inject(method = "toggleButtons", at = @At("TAIL"), remap = false, require = 0)
