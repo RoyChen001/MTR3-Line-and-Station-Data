@@ -373,5 +373,33 @@ class StationDataTest {
         final StationDataStore reloaded = new StationDataStore(tmp);
         reloaded.loadFromDisk();
         assertEquals(dia, reloaded.snapshot().diagram("dia_weekday"));
+
+        // 4. Exclusive siding allocation: incremental keep, no double-assign, reallocate on group removal
+        final Map<String, List<Long>> initial = StationMtrBridge.allocateSidings(
+                Collections.emptyMap(), new java.util.LinkedHashSet<>(List.of("k1", "k2")), List.of(10L, 20L, 30L), false
+        );
+        assertEquals(List.of(10L), initial.get("k1"));
+        assertEquals(List.of(20L), initial.get("k2"));
+
+        // Adding k3 grabs free siding 30L without disturbing k1/k2
+        final Map<String, List<Long>> withK3 = StationMtrBridge.allocateSidings(
+                initial, new java.util.LinkedHashSet<>(List.of("k1", "k2", "k3")), List.of(10L, 20L, 30L), false
+        );
+        assertEquals(List.of(10L), withK3.get("k1"));
+        assertEquals(List.of(20L), withK3.get("k2"));
+        assertEquals(List.of(30L), withK3.get("k3"));
+
+        // Adding k4 with no spare sidings leaves k4 unassigned (never steals 10/20/30)
+        final Map<String, List<Long>> shortage = StationMtrBridge.allocateSidings(
+                withK3, new java.util.LinkedHashSet<>(List.of("k1", "k2", "k3", "k4")), List.of(10L, 20L, 30L), false
+        );
+        assertNull(shortage.get("k4"));
+
+        // Removing k2 triggers clean reallocation across k1 & k3 using all 3 sidings
+        final Map<String, List<Long>> rebalanced = StationMtrBridge.allocateSidings(
+                withK3, new java.util.LinkedHashSet<>(List.of("k1", "k3")), List.of(10L, 20L, 30L), true
+        );
+        assertEquals(2, rebalanced.get("k1").size());
+        assertEquals(1, rebalanced.get("k3").size());
     }
 }

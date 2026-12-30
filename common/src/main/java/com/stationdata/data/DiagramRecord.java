@@ -26,6 +26,7 @@ public final class DiagramRecord {
     public final List<DiagramPattern> patterns;
     public final Map<String, Long> routeBindings; // dispatchKey -> mtrRouteId
     public final Map<String, Long> depotBindings; // dispatchKey -> mtrDepotId
+    public final Map<String, List<Long>> sidingAssignments; // dispatchKey -> exclusive sidingIds
 
     public DiagramRecord(String diagramId,
                          String lineId,
@@ -35,7 +36,7 @@ public final class DiagramRecord {
                          List<DiagramPattern> patterns,
                          Map<String, Long> routeBindings,
                          Map<String, Long> depotBindings) {
-        this(diagramId, lineId, name, active, 0L, trips, patterns, routeBindings, depotBindings);
+        this(diagramId, lineId, name, active, 0L, trips, patterns, routeBindings, depotBindings, Collections.emptyMap());
     }
 
     public DiagramRecord(String diagramId,
@@ -47,6 +48,19 @@ public final class DiagramRecord {
                          List<DiagramPattern> patterns,
                          Map<String, Long> routeBindings,
                          Map<String, Long> depotBindings) {
+        this(diagramId, lineId, name, active, sourceDepotId, trips, patterns, routeBindings, depotBindings, Collections.emptyMap());
+    }
+
+    public DiagramRecord(String diagramId,
+                         String lineId,
+                         String name,
+                         boolean active,
+                         long sourceDepotId,
+                         List<DiagramTrip> trips,
+                         List<DiagramPattern> patterns,
+                         Map<String, Long> routeBindings,
+                         Map<String, Long> depotBindings,
+                         Map<String, List<Long>> sidingAssignments) {
         final String did = diagramId == null ? "" : diagramId.trim();
         this.diagramId = did.isEmpty() ? newDiagramId() : did;
         this.lineId = lineId == null ? "" : lineId.trim();
@@ -73,6 +87,7 @@ public final class DiagramRecord {
 
         this.routeBindings = freezeIdMap(routeBindings);
         this.depotBindings = freezeIdMap(depotBindings);
+        this.sidingAssignments = freezeSidingMap(sidingAssignments);
     }
 
     public static String newDiagramId() {
@@ -84,15 +99,43 @@ public final class DiagramRecord {
     }
 
     public DiagramRecord withBindings(Map<String, Long> nextRoutes, Map<String, Long> nextDepots) {
-        return new DiagramRecord(diagramId, lineId, name, active, sourceDepotId, trips, patterns, nextRoutes, nextDepots);
+        return new DiagramRecord(diagramId, lineId, name, active, sourceDepotId, trips, patterns, nextRoutes, nextDepots, sidingAssignments);
+    }
+
+    public DiagramRecord withBindingsAndSidings(Map<String, Long> nextRoutes,
+                                                Map<String, Long> nextDepots,
+                                                Map<String, List<Long>> nextSidings) {
+        return new DiagramRecord(diagramId, lineId, name, active, sourceDepotId, trips, patterns, nextRoutes, nextDepots, nextSidings);
     }
 
     public DiagramRecord withActive(boolean nextActive) {
-        return new DiagramRecord(diagramId, lineId, name, nextActive, sourceDepotId, trips, patterns, routeBindings, depotBindings);
+        return new DiagramRecord(diagramId, lineId, name, nextActive, sourceDepotId, trips, patterns, routeBindings, depotBindings, sidingAssignments);
     }
 
     public DiagramRecord withSourceDepotId(long nextSourceDepotId) {
-        return new DiagramRecord(diagramId, lineId, name, active, nextSourceDepotId, trips, patterns, routeBindings, depotBindings);
+        return new DiagramRecord(diagramId, lineId, name, active, nextSourceDepotId, trips, patterns, routeBindings, depotBindings, sidingAssignments);
+    }
+
+    private static Map<String, List<Long>> freezeSidingMap(Map<String, List<Long>> src) {
+        if (src == null || src.isEmpty()) {
+            return Collections.emptyMap();
+        }
+        final Map<String, List<Long>> copy = new LinkedHashMap<>();
+        for (Map.Entry<String, List<Long>> e : src.entrySet()) {
+            if (e.getKey() == null || e.getKey().isBlank() || e.getValue() == null || e.getValue().isEmpty()) {
+                continue;
+            }
+            final List<Long> ids = new ArrayList<>();
+            for (Long id : e.getValue()) {
+                if (id != null && id != 0L && !ids.contains(id)) {
+                    ids.add(id);
+                }
+            }
+            if (!ids.isEmpty()) {
+                copy.put(e.getKey().trim(), Collections.unmodifiableList(ids));
+            }
+        }
+        return Collections.unmodifiableMap(copy);
     }
 
     private static Map<String, Long> freezeIdMap(Map<String, Long> src) {
@@ -120,11 +163,13 @@ public final class DiagramRecord {
                 && trips.equals(that.trips)
                 && patterns.equals(that.patterns)
                 && routeBindings.equals(that.routeBindings)
-                && depotBindings.equals(that.depotBindings);
+                && depotBindings.equals(that.depotBindings)
+                && sidingAssignments.equals(that.sidingAssignments);
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(diagramId, lineId, name, active, sourceDepotId, trips, patterns, routeBindings, depotBindings);
+        return Objects.hash(diagramId, lineId, name, active, sourceDepotId, trips, patterns,
+                routeBindings, depotBindings, sidingAssignments);
     }
 }

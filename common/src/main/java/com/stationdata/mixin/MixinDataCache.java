@@ -16,6 +16,8 @@ public abstract class MixinDataCache {
 
     @Inject(method = "sync()V", at = @At("TAIL"))
     private void stationdata$onSync(CallbackInfo ci) {
-        StationMtrBridge.onDataCacheSynced((DataCache) (Object) this);
+        final DataCache cache = (DataCache) (Object) this;
+        StationMtrBridge.applySidingAssignments(cache);
+        StationMtrBridge.onDataCacheSynced(cache);
     }
 }

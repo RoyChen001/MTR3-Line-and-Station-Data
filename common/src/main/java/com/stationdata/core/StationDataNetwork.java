@@ -139,7 +139,9 @@ public final class StationDataNetwork {
                     mergedRoutes.putAll(parsed.routeBindings);
                     final java.util.Map<String, Long> mergedDepots = new java.util.LinkedHashMap<>(existing.depotBindings);
                     mergedDepots.putAll(parsed.depotBindings);
-                    parsed = parsed.withBindings(mergedRoutes, mergedDepots);
+                    final java.util.Map<String, java.util.List<Long>> mergedSidings = new java.util.LinkedHashMap<>(existing.sidingAssignments);
+                    mergedSidings.putAll(parsed.sidingAssignments);
+                    parsed = parsed.withBindingsAndSidings(mergedRoutes, mergedDepots, mergedSidings);
                 }
 
                 if (syncToMtr && parsed.active) {
