@@ -11,6 +11,8 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    permissions:
+      contents: write
 
     steps:
       - name: Checkout repository
@@ -52,3 +54,15 @@ jobs:
         with:
           name: MTR3-Line-and-Station-Data
           path: build/MTR3-Line-and-Station-Data-*.jar
+
+      - name: Publish GitHub Release
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          VER="${{ steps.ver.outputs.version }}"
+          JAR=$(ls build/MTR3-Line-and-Station-Data-*.jar | head -n1)
+          gh release create "$VER" "$JAR" \
+            --target "$GITHUB_SHA" \
+            --title "MTR3-Line-and-Station-Data ${VER}" \
+            --generate-notes
