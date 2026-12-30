@@ -33,10 +33,6 @@ subprojects {
     repositories {
         maven { url = "https://maven.terraformersmc.com/" }
         maven {
-            name = "ParchmentMC"
-            url = "https://maven.parchmentmc.org"
-        }
-        maven {
             name = "Modrinth"
             url = "https://api.modrinth.com/maven"
             content {
@@ -47,12 +43,7 @@ subprojects {
 
     dependencies {
         minecraft "com.mojang:minecraft:${minecraft_version}"
-        mappings loom.layered() {
-            officialMojangMappings()
-            if (project.properties["parchment_${minecraft_version_str}"] != null) {
-                parchment("org.parchmentmc.data:parchment-${project.properties["parchment_${minecraft_version_str}"]}@zip")
-            }
-        }
+        mappings loom.officialMojangMappings()
 
         implementation("org.spongepowered:mixin:0.8.5")
         annotationProcessor("org.spongepowered:mixin:0.8.5:processor")
