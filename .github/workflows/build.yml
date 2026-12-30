@@ -22,11 +22,27 @@ jobs:
           java-version: '17'
           cache: gradle
 
+      - name: Compute version (yyMMdd-NN)
+        id: ver
+        run: |
+          DATE=$(TZ=Asia/Shanghai date +%y%m%d)
+          git fetch --tags --quiet
+          MAX=$(git tag -l "${DATE}-*" | sed "s/^${DATE}-//" | grep -E '^[0-9]+$' | sort -n | tail -n1 || true)
+          if [ -z "$MAX" ]; then
+            NEXT="01"
+          else
+            NEXT=$(printf "%02d" $((10#$MAX + 1)))
+          fi
+          VERSION="${DATE}-${NEXT}"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "Computed version: ${VERSION}"
+          echo "### Built version: \`${VERSION}\`" >> "$GITHUB_STEP_SUMMARY"
+
       - name: Make Gradle wrapper executable
         run: chmod +x gradlew
 
       - name: Test and build merged JAR
-        run: ./gradlew clean test build --no-daemon --max-workers=1
+        run: ./gradlew clean test build -Pmod_version="${{ steps.ver.outputs.version }}" --no-daemon --max-workers=1
 
       - name: Upload built JAR artifact
         uses: actions/upload-artifact@v4
