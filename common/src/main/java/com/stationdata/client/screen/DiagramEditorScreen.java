@@ -1607,10 +1607,20 @@ public final class DiagramEditorScreen extends Screen {
 
     private static long cycleEndpointStation(LineRecord line, long currentStationId) {
         if (line.stops.isEmpty()) return 0L;
-        if (currentStationId == 0L) return line.stops.get(0).stationId;
+        final List<Long> terminable = new ArrayList<>();
+        terminable.add(0L); // Full-line endpoint always available
         for (int i = 0; i < line.stops.size(); i++) {
-            if (line.stops.get(i).stationId == currentStationId) {
-                return (i + 1 < line.stops.size()) ? line.stops.get(i + 1).stationId : 0L;
+            final LineStop st = line.stops.get(i);
+            if (st.canTerminate && st.stationId != 0L && !terminable.contains(st.stationId)) {
+                terminable.add(st.stationId);
+            }
+        }
+        if (terminable.size() == 1) {
+            return 0L;
+        }
+        for (int i = 0; i < terminable.size(); i++) {
+            if (terminable.get(i) == currentStationId) {
+                return terminable.get((i + 1) % terminable.size());
             }
         }
         return 0L;

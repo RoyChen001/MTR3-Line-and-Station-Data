@@ -15,17 +15,28 @@ public final class LineStop {
     public final long upPlatformId;
     public final Map<Integer, Long> downByCars;
     public final Map<Integer, Long> upByCars;
+    public final boolean canTerminate;
 
     public LineStop(long stationId,
                     long downPlatformId,
                     long upPlatformId,
                     Map<Integer, Long> downByCars,
                     Map<Integer, Long> upByCars) {
+        this(stationId, downPlatformId, upPlatformId, downByCars, upByCars, false);
+    }
+
+    public LineStop(long stationId,
+                    long downPlatformId,
+                    long upPlatformId,
+                    Map<Integer, Long> downByCars,
+                    Map<Integer, Long> upByCars,
+                    boolean canTerminate) {
         this.stationId = stationId;
         this.downPlatformId = downPlatformId;
         this.upPlatformId = upPlatformId;
         this.downByCars = freezeCarMap(downByCars);
         this.upByCars = freezeCarMap(upByCars);
+        this.canTerminate = canTerminate;
     }
 
     /** Convenience constructor for a simple station stop without per-car-count overrides. */
@@ -68,13 +79,14 @@ public final class LineStop {
         return stationId == that.stationId
                 && downPlatformId == that.downPlatformId
                 && upPlatformId == that.upPlatformId
+                && canTerminate == that.canTerminate
                 && downByCars.equals(that.downByCars)
                 && upByCars.equals(that.upByCars);
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(stationId, downPlatformId, upPlatformId, downByCars, upByCars);
+        return Objects.hash(stationId, downPlatformId, upPlatformId, downByCars, upByCars, canTerminate);
     }
 
     @Override

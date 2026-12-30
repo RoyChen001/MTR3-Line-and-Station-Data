@@ -364,6 +364,7 @@ public final class StationDataSnapshot {
                 if (stop.upPlatformId != 0L) so.addProperty("upPlatformId", stop.upPlatformId);
                 if (!stop.downByCars.isEmpty()) so.add("downByCars", carMapToJson(stop.downByCars));
                 if (!stop.upByCars.isEmpty()) so.add("upByCars", carMapToJson(stop.upByCars));
+                if (stop.canTerminate) so.addProperty("canTerminate", true);
                 stopsArr.add(so);
             }
             o.add("stops", stopsArr);
@@ -466,8 +467,9 @@ public final class StationDataSnapshot {
                 final Map<Integer, Long> upByCars = so.has("upByCars") && so.get("upByCars").isJsonObject()
                         ? parseCarMap(so.getAsJsonObject("upByCars"))
                         : Collections.emptyMap();
+                final boolean canTerminate = optBoolean(so, "canTerminate", false);
                 if (sid != 0L || downPid != 0L || upPid != 0L) {
-                    stops.add(new LineStop(sid, downPid, upPid, downByCars, upByCars));
+                    stops.add(new LineStop(sid, downPid, upPid, downByCars, upByCars, canTerminate));
                 }
             }
         }

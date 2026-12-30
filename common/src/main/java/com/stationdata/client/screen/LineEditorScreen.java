@@ -68,6 +68,7 @@ public final class LineEditorScreen extends Screen {
         long stationId;
         long downPlatformId;
         long upPlatformId;
+        boolean canTerminate;
         final List<MutableCarOverride> downByCars = new ArrayList<>();
         final List<MutableCarOverride> upByCars = new ArrayList<>();
 
@@ -75,6 +76,7 @@ public final class LineEditorScreen extends Screen {
             this.stationId = src.stationId;
             this.downPlatformId = src.downPlatformId;
             this.upPlatformId = src.upPlatformId;
+            this.canTerminate = src.canTerminate;
             for (Map.Entry<Integer, Long> e : src.downByCars.entrySet()) {
                 this.downByCars.add(new MutableCarOverride(String.valueOf(e.getKey()), e.getValue()));
             }
@@ -104,7 +106,7 @@ public final class LineEditorScreen extends Screen {
                     upMap.put(c, ov.platformId);
                 }
             }
-            return new LineStop(stationId, downPlatformId, upPlatformId, downMap, upMap);
+            return new LineStop(stationId, downPlatformId, upPlatformId, downMap, upMap, canTerminate);
         }
     }
 
@@ -687,8 +689,8 @@ public final class LineEditorScreen extends Screen {
         final int start = stopPage * stopsPerPage;
         final int end = Math.min(editStops.size(), start + stopsPerPage);
         int rowY = listStartY;
-        final int btnGroupW = 48; // 16 * 3 for ↑ ↓ ×
-        final int nameBtnW = Math.max(44, col1W - btnGroupW - 2);
+        final int btnGroupW = 64; // 16 * 4 for 终 ↑ ↓ ×
+        final int nameBtnW = Math.max(36, col1W - btnGroupW - 2);
         for (int i = start; i < end; i++) {
             final int idx = i;
             final MutableStop ms = editStops.get(idx);
@@ -702,6 +704,15 @@ public final class LineEditorScreen extends Screen {
                         init();
                     }).bounds(cachedCol1X, rowY, nameBtnW, 18).build());
             selectBtn.active = idx != selectedStopIdx;
+
+            final boolean isEnd = (idx == 0 || idx == editStops.size() - 1);
+            final Button termBtn = addRenderableWidget(Button.builder(
+                    Component.literal(ms.canTerminate || isEnd ? "●" : "○"),
+                    b -> {
+                        ms.canTerminate = !ms.canTerminate;
+                        b.setMessage(Component.literal(ms.canTerminate ? "●" : "○"));
+                    }).bounds(cachedCol1X + col1W - 64, rowY, 16, 18).build());
+            termBtn.active = !isEnd;
 
             final Button upB = addRenderableWidget(Button.builder(Component.literal("↑"), b -> {
                 if (idx > 0) {

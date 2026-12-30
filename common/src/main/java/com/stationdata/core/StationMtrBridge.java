@@ -627,71 +627,30 @@ public final class StationMtrBridge {
                 final DiagramTrip rep = groupTrips.get(0);
                 final DiagramTrip repRet = pairedReturnByTripId.get(rep.tripId);
 
-                final LineService svc = svcById.getOrDefault(
+                final LineService outSvc = svcById.getOrDefault(
                         rep.serviceId,
                         line.services.isEmpty() ? null : line.services.get(0)
                 );
-                final Set<Long> allowedStations = svc != null ? new HashSet<>(svc.stopStationIds) : Collections.emptySet();
-                final List<Long> resolvedPids = new ArrayList<>(resolveDiagramPlatformSequence(
-                        line.stops, allowedStations, rep.isUp, rep.carCount,
-                        rep.originStationId, rep.destinationStationId
-                ));
-                if (resolvedPids.isEmpty()) {
+                // 1. Reuse existing line Route for full-line trips; only create for declared short-turn legs
+                final Route outRoute = resolveOrCreateLegRoute(
+                        level, rd, snapshot, line, outSvc, rep, mode, defaultColor, nextRouteBindings
+                );
+                if (outRoute == null) {
                     continue;
                 }
+                final List<Long> depotRouteIds = new ArrayList<>();
+                depotRouteIds.add(outRoute.id);
                 if (repRet != null) {
-                    final LineService retSvc = svcById.getOrDefault(repRet.serviceId, svc);
-                    final Set<Long> retAllowed = retSvc != null ? new HashSet<>(retSvc.stopStationIds) : Collections.emptySet();
-                    final List<Long> retPids = resolveDiagramPlatformSequence(
-                            line.stops, retAllowed, repRet.isUp, repRet.carCount,
-                            repRet.originStationId, repRet.destinationStationId
+                    final LineService retSvc = svcById.getOrDefault(repRet.serviceId, outSvc);
+                    final Route retRoute = resolveOrCreateLegRoute(
+                            level, rd, snapshot, line, retSvc, repRet, mode, defaultColor, nextRouteBindings
                     );
-                    for (Long rpid : retPids) {
-                        if (resolvedPids.isEmpty() || !resolvedPids.get(resolvedPids.size() - 1).equals(rpid)) {
-                            resolvedPids.add(rpid);
-                        }
+                    if (retRoute != null && retRoute.id != outRoute.id) {
+                        depotRouteIds.add(retRoute.id);
                     }
                 }
 
-                // 1. Resolve or create managed MTR Route for this (service x destination x direction x cars)
-                final Long existingRouteId = nextRouteBindings.get(dispatchKey);
-                Route route = (existingRouteId != null && existingRouteId != 0L)
-                        ? rd.dataCache.routeIdMap.get(existingRouteId)
-                        : null;
-                if (route == null) {
-                    route = new Route(mode);
-                    rd.routes.add(route);
-                }
-
-                final String baseName = svc != null
-                        ? LocalizedNames.combineForMtr(line.names, svc.names)
-                        : line.displayLabel();
-                final String destLabel = resolveDestinationLabel(snapshot, rd, rep, line);
-                route.name = formatDiagramRouteName(baseName, destLabel, rep.carCount);
-                route.color = svc != null ? parseHexColorOrFallback(svc.color, defaultColor) : defaultColor;
-                route.lightRailRouteNumber = svc != null ? svc.names.toMtrBilingual() : "";
-                route.routeType = svc != null ? parseRouteType(svc.routeType) : RouteType.NORMAL;
-                route.isLightRailRoute = svc == null || svc.isLightRailRoute;
-                route.isHidden = svc != null && svc.isHidden;
-                route.disableNextStationAnnouncements = svc != null && svc.disableNextStationAnnouncements;
-                route.circularState = svc != null ? parseCircularState(svc.circularState) : Route.CircularState.NONE;
-
-                final Map<Long, Route.RoutePlatform> existingByPid = new HashMap<>();
-                for (Route.RoutePlatform rp : route.platformIds) {
-                    if (rp != null) existingByPid.putIfAbsent(rp.platformId, rp);
-                }
-                route.platformIds.clear();
-                for (Long pid : resolvedPids) {
-                    final Route.RoutePlatform reused = existingByPid.get(pid);
-                    route.platformIds.add(reused != null ? reused : new Route.RoutePlatform(pid));
-                }
-
-                route.setNameColor(buf -> broadcastToLevel(level, IPacket.PACKET_UPDATE_ROUTE, buf));
-                route.setPlatformIds(buf -> broadcastToLevel(level, IPacket.PACKET_UPDATE_ROUTE, buf));
-                route.setExtraData(buf -> broadcastToLevel(level, IPacket.PACKET_UPDATE_ROUTE, buf));
-                nextRouteBindings.put(dispatchKey, route.id);
-
-                // 2. Resolve or create managed MTR Depot with real-time departures
+                // 2. Resolve or create managed MTR Depot attaching [outRouteId, retRouteId] natively
                 final Long existingDepotId = nextDepotBindings.get(dispatchKey);
                 Depot depot = (existingDepotId != null && existingDepotId != 0L)
                         ? rd.dataCache.depotIdMap.get(existingDepotId)
@@ -700,11 +659,11 @@ public final class StationMtrBridge {
                     depot = new Depot(mode);
                     rd.depots.add(depot);
                 }
-                depot.name = route.name;
-                depot.color = route.color;
+                depot.name = outRoute.name;
+                depot.color = outRoute.color;
                 depot.useRealTime = true;
                 depot.routeIds.clear();
-                depot.routeIds.add(route.id);
+                depot.routeIds.addAll(depotRouteIds);
                 depot.departures.clear();
                 for (DiagramTrip trip : groupTrips) {
                     final int depMs = localSecondsToMtrDepartureMillis(trip.departureSeconds);
@@ -762,6 +721,81 @@ public final class StationMtrBridge {
         } finally {
             exitSuppressHook();
         }
+    }
+
+    /**
+     * Reuses the line's existing MTR {@link Route} from {@code LineService.mtrRouteIds} for full-line
+     * legs (never creating duplicates). Only creates/updates a route in {@code nextRouteBindings} when
+     * the trip explicitly targets a short-turn (terminable intermediate) station.
+     */
+    private static Route resolveOrCreateLegRoute(ServerLevel level,
+                                                 RailwayData rd,
+                                                 StationDataSnapshot snapshot,
+                                                 LineRecord line,
+                                                 LineService svc,
+                                                 DiagramTrip leg,
+                                                 TransportMode mode,
+                                                 int defaultColor,
+                                                 Map<String, Long> nextRouteBindings) {
+        final boolean isFullLine = (leg.originStationId == 0L && leg.destinationStationId == 0L);
+        if (isFullLine && svc != null) {
+            final Long exact = svc.mtrRouteIds.get(LineService.routeSlotKey(leg.isUp, leg.carCount));
+            if (exact != null && exact != 0L) {
+                final Route existing = rd.dataCache.routeIdMap.get(exact);
+                if (existing != null) return existing;
+            }
+            final Long fallback = svc.mtrRouteIds.get(LineService.routeSlotKey(leg.isUp, 0));
+            if (fallback != null && fallback != 0L) {
+                final Route existing = rd.dataCache.routeIdMap.get(fallback);
+                if (existing != null) return existing;
+            }
+        }
+
+        final Set<Long> allowedStations = svc != null ? new HashSet<>(svc.stopStationIds) : Collections.emptySet();
+        final List<Long> pids = resolveDiagramPlatformSequence(
+                line.stops, allowedStations, leg.isUp, leg.carCount,
+                leg.originStationId, leg.destinationStationId
+        );
+        if (pids.isEmpty()) {
+            return null;
+        }
+
+        final String legKey = leg.dispatchKey();
+        final Long existingId = nextRouteBindings.get(legKey);
+        Route route = (existingId != null && existingId != 0L) ? rd.dataCache.routeIdMap.get(existingId) : null;
+        if (route == null) {
+            route = new Route(mode);
+            rd.routes.add(route);
+        }
+
+        final String baseName = svc != null
+                ? LocalizedNames.combineForMtr(line.names, svc.names)
+                : line.displayLabel();
+        final String destLabel = resolveDestinationLabel(snapshot, rd, leg, line);
+        route.name = formatDiagramRouteName(baseName, destLabel, leg.carCount);
+        route.color = svc != null ? parseHexColorOrFallback(svc.color, defaultColor) : defaultColor;
+        route.lightRailRouteNumber = svc != null ? svc.names.toMtrBilingual() : "";
+        route.routeType = svc != null ? parseRouteType(svc.routeType) : RouteType.NORMAL;
+        route.isLightRailRoute = svc == null || svc.isLightRailRoute;
+        route.isHidden = svc != null && svc.isHidden;
+        route.disableNextStationAnnouncements = svc != null && svc.disableNextStationAnnouncements;
+        route.circularState = svc != null ? parseCircularState(svc.circularState) : Route.CircularState.NONE;
+
+        final Map<Long, Route.RoutePlatform> existingByPid = new HashMap<>();
+        for (Route.RoutePlatform rp : route.platformIds) {
+            if (rp != null) existingByPid.putIfAbsent(rp.platformId, rp);
+        }
+        route.platformIds.clear();
+        for (Long pid : pids) {
+            final Route.RoutePlatform reused = existingByPid.get(pid);
+            route.platformIds.add(reused != null ? reused : new Route.RoutePlatform(pid));
+        }
+
+        route.setNameColor(buf -> broadcastToLevel(level, IPacket.PACKET_UPDATE_ROUTE, buf));
+        route.setPlatformIds(buf -> broadcastToLevel(level, IPacket.PACKET_UPDATE_ROUTE, buf));
+        route.setExtraData(buf -> broadcastToLevel(level, IPacket.PACKET_UPDATE_ROUTE, buf));
+        nextRouteBindings.put(legKey, route.id);
+        return route;
     }
 
     /**
