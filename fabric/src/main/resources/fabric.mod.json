@@ -5,7 +5,7 @@
   "name": "MTR3-Line-and-Station-Data",
   "description": "Structured station data, unlimited multi-line Numbering, multi-rectangle station bounds, and unified station editor for MTR 3.",
   "authors": [
-    "RoyChen001"
+    "RoyChen"
   ],
   "license": [
     "GPL-3.0-or-later",
