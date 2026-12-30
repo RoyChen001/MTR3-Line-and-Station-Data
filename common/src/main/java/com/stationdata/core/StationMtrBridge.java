@@ -531,9 +531,37 @@ public final class StationMtrBridge {
                 svcById.put(s.id, s);
             }
 
+            // Build turnaround pairs (non-circular opposite-direction trips linked via turnaroundToTripId)
+            final Map<String, DiagramTrip> tripById = new HashMap<>();
+            for (DiagramTrip t : diagram.trips) {
+                tripById.put(t.tripId, t);
+            }
+            final Set<String> consumedReturnTripIds = new HashSet<>();
+            final Map<String, DiagramTrip> pairedReturnByTripId = new HashMap<>();
+            for (DiagramTrip t : diagram.trips) {
+                if (t.turnaroundToTripId.isEmpty() || consumedReturnTripIds.contains(t.tripId)) continue;
+                final DiagramTrip ret = tripById.get(t.turnaroundToTripId);
+                if (ret == null || ret.tripId.equals(t.tripId) || ret.isUp == t.isUp
+                        || consumedReturnTripIds.contains(ret.tripId)) {
+                    continue;
+                }
+                final LineService outSvc = svcById.get(t.serviceId);
+                final boolean isCircular = outSvc != null && parseCircularState(outSvc.circularState) != Route.CircularState.NONE;
+                if (isCircular) continue;
+                pairedReturnByTripId.put(t.tripId, ret);
+                consumedReturnTripIds.add(ret.tripId);
+            }
+
             final Map<String, List<DiagramTrip>> groups = new java.util.LinkedHashMap<>();
             for (DiagramTrip trip : diagram.trips) {
-                groups.computeIfAbsent(trip.dispatchKey(), k -> new ArrayList<>()).add(trip);
+                if (consumedReturnTripIds.contains(trip.tripId)) {
+                    continue; // Merged into its outbound trip's round-trip Route & Depot
+                }
+                final DiagramTrip ret = pairedReturnByTripId.get(trip.tripId);
+                final String groupKey = ret != null
+                        ? (trip.dispatchKey() + "=>" + ret.dispatchKey())
+                        : trip.dispatchKey();
+                groups.computeIfAbsent(groupKey, k -> new ArrayList<>()).add(trip);
             }
 
             final Map<String, Long> nextRouteBindings = new java.util.LinkedHashMap<>(diagram.routeBindings);
@@ -549,18 +577,32 @@ public final class StationMtrBridge {
                 final List<DiagramTrip> groupTrips = entry.getValue();
                 if (groupTrips.isEmpty()) continue;
                 final DiagramTrip rep = groupTrips.get(0);
+                final DiagramTrip repRet = pairedReturnByTripId.get(rep.tripId);
 
                 final LineService svc = svcById.getOrDefault(
                         rep.serviceId,
                         line.services.isEmpty() ? null : line.services.get(0)
                 );
                 final Set<Long> allowedStations = svc != null ? new HashSet<>(svc.stopStationIds) : Collections.emptySet();
-                final List<Long> resolvedPids = resolveDiagramPlatformSequence(
+                final List<Long> resolvedPids = new ArrayList<>(resolveDiagramPlatformSequence(
                         line.stops, allowedStations, rep.isUp, rep.carCount,
                         rep.originStationId, rep.destinationStationId
-                );
+                ));
                 if (resolvedPids.isEmpty()) {
                     continue;
+                }
+                if (repRet != null) {
+                    final LineService retSvc = svcById.getOrDefault(repRet.serviceId, svc);
+                    final Set<Long> retAllowed = retSvc != null ? new HashSet<>(retSvc.stopStationIds) : Collections.emptySet();
+                    final List<Long> retPids = resolveDiagramPlatformSequence(
+                            line.stops, retAllowed, repRet.isUp, repRet.carCount,
+                            repRet.originStationId, repRet.destinationStationId
+                    );
+                    for (Long rpid : retPids) {
+                        if (resolvedPids.isEmpty() || !resolvedPids.get(resolvedPids.size() - 1).equals(rpid)) {
+                            resolvedPids.add(rpid);
+                        }
+                    }
                 }
 
                 // 1. Resolve or create managed MTR Route for this (service x destination x direction x cars)

@@ -23,6 +23,7 @@ public final class DiagramTrip {
     public final int departureSeconds;
     public final String customDestination;
     public final String patternGroupId;
+    public final String turnaroundToTripId;
 
     public DiagramTrip(String tripId,
                        String trainNumber,
@@ -34,6 +35,21 @@ public final class DiagramTrip {
                        int departureSeconds,
                        String customDestination,
                        String patternGroupId) {
+        this(tripId, trainNumber, serviceId, isUp, carCount, originStationId,
+                destinationStationId, departureSeconds, customDestination, patternGroupId, "");
+    }
+
+    public DiagramTrip(String tripId,
+                       String trainNumber,
+                       String serviceId,
+                       boolean isUp,
+                       int carCount,
+                       long originStationId,
+                       long destinationStationId,
+                       int departureSeconds,
+                       String customDestination,
+                       String patternGroupId,
+                       String turnaroundToTripId) {
         final String cid = clean(tripId);
         this.tripId = cid.isEmpty() ? newTripId() : cid;
         this.trainNumber = clean(trainNumber);
@@ -45,6 +61,7 @@ public final class DiagramTrip {
         this.departureSeconds = normalizeSeconds(departureSeconds);
         this.customDestination = clean(customDestination);
         this.patternGroupId = clean(patternGroupId);
+        this.turnaroundToTripId = clean(turnaroundToTripId);
     }
 
     public static String newTripId() {
@@ -126,12 +143,14 @@ public final class DiagramTrip {
                 && trainNumber.equals(that.trainNumber)
                 && serviceId.equals(that.serviceId)
                 && customDestination.equals(that.customDestination)
-                && patternGroupId.equals(that.patternGroupId);
+                && patternGroupId.equals(that.patternGroupId)
+                && turnaroundToTripId.equals(that.turnaroundToTripId);
     }
 
     @Override
     public int hashCode() {
         return Objects.hash(tripId, trainNumber, serviceId, isUp, carCount,
-                originStationId, destinationStationId, departureSeconds, customDestination, patternGroupId);
+                originStationId, destinationStationId, departureSeconds, customDestination,
+                patternGroupId, turnaroundToTripId);
     }
 }

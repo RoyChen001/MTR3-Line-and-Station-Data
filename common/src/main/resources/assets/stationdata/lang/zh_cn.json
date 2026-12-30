@@ -173,5 +173,11 @@
   "gui.stationdata.diagram.no_dia": "当前线路暂无已保存的运行图",
   "gui.stationdata.diagram.line_meta": "%s 站 · %s 种别",
   "gui.stationdata.diagram.dia_meta": "%s 趟班次 · %s 个模板",
-  "gui.stationdata.diagram.siding_shortage": "存车线不足：共 %s 个组合，仅分配 %s 个，尚缺 %s 条"
+  "gui.stationdata.diagram.siding_shortage": "存车线不足：共 %s 个组合，仅分配 %s 个，尚缺 %s 条",
+  "gui.stationdata.diagram.turnaround_none": "接续: 单程",
+  "gui.stationdata.diagram.turnaround_to": "接续: %s",
+  "gui.stationdata.diagram.turnaround_circular": "环线(无需折返)",
+  "gui.stationdata.diagram.pat.mirror_to_up": "复制至上行",
+  "gui.stationdata.diagram.pat.mirror_to_down": "复制至下行",
+  "gui.stationdata.diagram.pat.mirrored": "已复制到对向（起终点已反转、车次±1）"
 }

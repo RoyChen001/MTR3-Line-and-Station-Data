@@ -62,6 +62,7 @@ public final class DiagramEditorScreen extends Screen {
         int departureSeconds;
         String customDestination;
         String patternGroupId;
+        String turnaroundToTripId;
 
         MutableTrip(DiagramTrip src) {
             this.tripId = src.tripId;
@@ -74,6 +75,7 @@ public final class DiagramEditorScreen extends Screen {
             this.departureSeconds = src.departureSeconds;
             this.customDestination = src.customDestination;
             this.patternGroupId = src.patternGroupId;
+            this.turnaroundToTripId = src.turnaroundToTripId;
         }
 
         MutableTrip(String serviceId, boolean isUp, int departureSeconds) {
@@ -87,13 +89,14 @@ public final class DiagramEditorScreen extends Screen {
             this.departureSeconds = DiagramTrip.normalizeSeconds(departureSeconds);
             this.customDestination = "";
             this.patternGroupId = "";
+            this.turnaroundToTripId = "";
         }
 
         DiagramTrip toImmutable() {
             return new DiagramTrip(
                     tripId, trainNumber, serviceId, isUp, carCount,
                     originStationId, destinationStationId, departureSeconds,
-                    customDestination, patternGroupId
+                    customDestination, patternGroupId, turnaroundToTripId
             );
         }
     }
@@ -599,21 +602,38 @@ public final class DiagramEditorScreen extends Screen {
                 init();
             }).bounds(x0 + w - 34, ey1, 34, 18).build());
 
-            // Row 2: Origin station & Destination station (行先)
-            final int halfW = (w - 8) / 2;
+            // Row 2: Origin station, Destination station (行先), and Turnaround pair (往返接续 / 环线)
+            final int thirdW = (w - 12) / 3;
             final String origLabel = Component.translatable("gui.stationdata.diagram.origin").getString()
                     + ": " + endpointStationLabel(line, sel.originStationId, true);
-            addRenderableWidget(Button.builder(Component.literal(clipByWidth(origLabel, halfW - 8)), b -> {
+            addRenderableWidget(Button.builder(Component.literal(clipByWidth(origLabel, thirdW - 6)), b -> {
                 sel.originStationId = cycleEndpointStation(line, sel.originStationId);
                 init();
-            }).bounds(x0, ey2, halfW, 18).build());
+            }).bounds(x0, ey2, thirdW, 18).build());
 
             final String destLabel = Component.translatable("gui.stationdata.diagram.dest").getString()
                     + ": " + endpointStationLabel(line, sel.destinationStationId, false);
-            addRenderableWidget(Button.builder(Component.literal(clipByWidth(destLabel, halfW - 8)), b -> {
+            addRenderableWidget(Button.builder(Component.literal(clipByWidth(destLabel, thirdW - 6)), b -> {
                 sel.destinationStationId = cycleEndpointStation(line, sel.destinationStationId);
                 init();
-            }).bounds(x0 + halfW + 8, ey2, halfW, 18).build());
+            }).bounds(x0 + thirdW + 6, ey2, thirdW, 18).build());
+
+            final LineService selSvc = findService(line, sel.serviceId);
+            final boolean isCircular = selSvc != null
+                    && selSvc.circularState != null
+                    && !"NONE".equalsIgnoreCase(selSvc.circularState);
+            final String pairText = isCircular
+                    ? Component.translatable("gui.stationdata.diagram.turnaround_circular").getString()
+                    : turnaroundLabel(sel);
+            final Button pairBtn = addRenderableWidget(Button.builder(
+                    Component.literal(clipByWidth(pairText, thirdW - 6)),
+                    b -> {
+                        if (!isCircular) {
+                            sel.turnaroundToTripId = cycleTurnaroundTrip(sel);
+                            init();
+                        }
+                    }).bounds(x0 + (thirdW + 6) * 2, ey2, thirdW, 18).build());
+            pairBtn.active = !isCircular;
         }
     }
 
@@ -768,7 +788,7 @@ public final class DiagramEditorScreen extends Screen {
             init();
         }).bounds(modeX, r1Y, modeW, 18).build());
 
-        // Row 2: Add Slot + Expand All + Delete Pattern
+        // Row 2: Add Slot + Expand All + Mirror to Opposite + Delete Pattern
         final int row2Y = y0 + 34;
         addRenderableWidget(Button.builder(Component.translatable("gui.stationdata.diagram.pat.add_slot"), b -> {
             final String defSvc = line.services.isEmpty() ? "" : line.services.get(0).id;
@@ -776,14 +796,20 @@ public final class DiagramEditorScreen extends Screen {
             pat.slots.add(new MutableSlot(defSvc, pat.isUp, defaultOff));
             patternsDirty = true;
             init();
-        }).bounds(patFormX, row2Y, 52, 18).build());
+        }).bounds(patFormX, row2Y, 48, 18).build());
 
         addRenderableWidget(Button.builder(Component.translatable("gui.stationdata.diagram.pat.expand_all"), b -> {
             final int total = autoExpandPatterns(true);
             statusIsError = false;
             statusMessage = Component.translatable("gui.stationdata.diagram.pat.expanded", total, editTrips.size()).getString();
             switchTab(TAB_DIAGRAM);
-        }).bounds(patFormX + 56, row2Y, 64, 18).build());
+        }).bounds(patFormX + 51, row2Y, 56, 18).build());
+
+        addRenderableWidget(Button.builder(Component.translatable(pat.isUp
+                ? "gui.stationdata.diagram.pat.mirror_to_down"
+                : "gui.stationdata.diagram.pat.mirror_to_up"), b -> {
+            mirrorPatternToOpposite(pat);
+        }).bounds(patFormX + 110, row2Y, 68, 18).build());
 
         addRenderableWidget(Button.builder(Component.translatable("gui.stationdata.line.svc.del"), b -> {
             editPatterns.removeIf(mp -> mp.patternId.equals(pat.patternId));
@@ -1281,7 +1307,7 @@ public final class DiagramEditorScreen extends Screen {
         // Live preview count on row 2
         final int previewCount = pat.toImmutable().expandToTrips().size();
         g.drawString(this.font, Component.translatable("gui.stationdata.diagram.pat.preview", previewCount),
-                patFormX + 126, y0 + 39, 0x99E6FF);
+                patFormX + 184, y0 + 39, 0x99E6FF);
 
         // Complete slot column headers (y0 + 56)
         final int hy = y0 + 56;
@@ -1444,6 +1470,63 @@ public final class DiagramEditorScreen extends Screen {
             out.add(t);
         }
         return out;
+    }
+
+    private void mirrorPatternToOpposite(MutablePattern src) {
+        final boolean targetIsUp = !src.isUp;
+        final MutablePattern copy = new MutablePattern(src.toImmutable());
+        copy.patternId = DiagramPattern.newPatternId();
+        copy.isUp = targetIsUp;
+        copy.slots.clear();
+        for (MutableSlot s : src.slots) {
+            final MutableSlot ms = new MutableSlot(s.toImmutable(targetIsUp));
+            ms.isUp = targetIsUp;
+            ms.originStationId = s.destinationStationId;
+            ms.destinationStationId = s.originStationId;
+            final int num = parseNonNegInt(s.startNumText, 0);
+            if (num > 0) {
+                ms.startNumText = String.valueOf(targetIsUp ? num + 1 : Math.max(1, num - 1));
+            }
+            copy.slots.add(ms);
+        }
+        editPatterns.add(copy);
+        activeIsUp = targetIsUp;
+        selectedPatternId = copy.patternId;
+        patternSlotPage = 0;
+        patternsDirty = true;
+        statusIsError = false;
+        statusMessage = Component.translatable("gui.stationdata.diagram.pat.mirrored").getString();
+        init();
+    }
+
+    private String turnaroundLabel(MutableTrip sel) {
+        if (sel.turnaroundToTripId.isEmpty()) {
+            return Component.translatable("gui.stationdata.diagram.turnaround_none").getString();
+        }
+        for (MutableTrip t : editTrips) {
+            if (t.tripId.equals(sel.turnaroundToTripId)) {
+                final String num = !t.trainNumber.isEmpty() ? t.trainNumber : DiagramTrip.formatTimeHHMM(t.departureSeconds);
+                return Component.translatable("gui.stationdata.diagram.turnaround_to", num).getString();
+            }
+        }
+        return Component.translatable("gui.stationdata.diagram.turnaround_none").getString();
+    }
+
+    private String cycleTurnaroundTrip(MutableTrip sel) {
+        final List<MutableTrip> candidates = new ArrayList<>();
+        for (MutableTrip t : editTrips) {
+            if (t.isUp != sel.isUp && t.departureSeconds >= sel.departureSeconds) {
+                candidates.add(t);
+            }
+        }
+        if (candidates.isEmpty()) return "";
+        if (sel.turnaroundToTripId.isEmpty()) return candidates.get(0).tripId;
+        for (int i = 0; i < candidates.size(); i++) {
+            if (candidates.get(i).tripId.equals(sel.turnaroundToTripId)) {
+                return (i + 1 < candidates.size()) ? candidates.get(i + 1).tripId : "";
+            }
+        }
+        return candidates.get(0).tripId;
     }
 
     private MutableTrip findSelectedTrip() {

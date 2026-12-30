@@ -610,6 +610,7 @@ public final class StationDataSnapshot {
             to.addProperty("departureSeconds", t.departureSeconds);
             if (!t.customDestination.isEmpty()) to.addProperty("customDestination", t.customDestination);
             if (!t.patternGroupId.isEmpty()) to.addProperty("patternGroupId", t.patternGroupId);
+            if (!t.turnaroundToTripId.isEmpty()) to.addProperty("turnaroundToTripId", t.turnaroundToTripId);
             tripsArr.add(to);
         }
         o.add("trips", tripsArr);
@@ -693,7 +694,8 @@ public final class StationDataSnapshot {
                         optLong(to, "destinationStationId"),
                         optInt(to, "departureSeconds", 0),
                         optString(to, "customDestination"),
-                        optString(to, "patternGroupId")
+                        optString(to, "patternGroupId"),
+                        optString(to, "turnaroundToTripId")
                 ));
             }
         }

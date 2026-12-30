@@ -173,5 +173,11 @@
   "gui.stationdata.diagram.no_dia": "保存されたダイヤがありません",
   "gui.stationdata.diagram.line_meta": "%s 駅 · %s 種別",
   "gui.stationdata.diagram.dia_meta": "%s 本 · %s パターン",
-  "gui.stationdata.diagram.siding_shortage": "留置線不足：%s グループ中 %s 件割当（%s 本不足）"
+  "gui.stationdata.diagram.siding_shortage": "留置線不足：%s グループ中 %s 件割当（%s 本不足）",
+  "gui.stationdata.diagram.turnaround_none": "折返: 片道",
+  "gui.stationdata.diagram.turnaround_to": "折返: %s",
+  "gui.stationdata.diagram.turnaround_circular": "環状線",
+  "gui.stationdata.diagram.pat.mirror_to_up": "上りへ複製",
+  "gui.stationdata.diagram.pat.mirror_to_down": "下りへ複製",
+  "gui.stationdata.diagram.pat.mirrored": "反対方向へ複製しました（起終点反転・列番±1）"
 }
