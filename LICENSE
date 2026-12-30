@@ -1,15 +1,14 @@
 MTR3-Line-and-Station-Data
 Copyright (c) 2026 RoyChen001
 
-This project is a mixed-license (multi-licensed) project. It is not licensed
-under a single license, and it is not a dual-licensed project in which you may
-choose one license. Different components are licensed under different terms, as
+This project is a mixed-license (multi-licensed) project.
+Different components are licensed under different terms, as
 follows:
 
 1. YMTR-related components — GNU GPL v3.0 or later (`GPL-3.0-or-later`)
    Source files that directly interact with, extend, or mix into Yomi's
    Minecraft Transit Railway (YMTR / `mtr.*` classes) are licensed under the
-   GNU General Public License, version 3 or (at your option) any later version.
+   GNU General Public License, version 3 or any later version.
    The full license text is in `LICENSE-GPL-3.0-or-later`.
 
    Covered files (importing or mixing into `mtr.*`):
