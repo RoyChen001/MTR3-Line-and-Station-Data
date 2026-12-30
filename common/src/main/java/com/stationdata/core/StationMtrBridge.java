@@ -531,7 +531,7 @@ public final class StationMtrBridge {
                 svcById.put(s.id, s);
             }
 
-            // Build turnaround pairs (non-circular opposite-direction trips linked via turnaroundToTripId)
+            // Pass 1: explicit user turnaround pairs (turnaroundToTripId)
             final Map<String, DiagramTrip> tripById = new HashMap<>();
             for (DiagramTrip t : diagram.trips) {
                 tripById.put(t.tripId, t);
@@ -550,6 +550,54 @@ public final class StationMtrBridge {
                 if (isCircular) continue;
                 pairedReturnByTripId.put(t.tripId, ret);
                 consumedReturnTripIds.add(ret.tripId);
+            }
+
+            // Pass 2: automatic opposite-direction pairing for remaining unpaired non-circular trips
+            // so separate Down/Up UI tables still sync as unified round-trip Routes & Depots.
+            for (DiagramTrip out : diagram.trips) {
+                if (out.isUp || pairedReturnByTripId.containsKey(out.tripId)
+                        || consumedReturnTripIds.contains(out.tripId)) {
+                    continue;
+                }
+                final LineService outSvc = svcById.get(out.serviceId);
+                final boolean isCircular = outSvc != null && parseCircularState(outSvc.circularState) != Route.CircularState.NONE;
+                if (isCircular) continue;
+
+                DiagramTrip bestMatch = null;
+                for (DiagramTrip cand : diagram.trips) {
+                    if (!cand.isUp || pairedReturnByTripId.containsKey(cand.tripId)
+                            || consumedReturnTripIds.contains(cand.tripId)) {
+                        continue;
+                    }
+                    if (!out.serviceId.equals(cand.serviceId) || out.carCount != cand.carCount) {
+                        continue;
+                    }
+                    if (out.originStationId == cand.destinationStationId
+                            && out.destinationStationId == cand.originStationId
+                            && cand.departureSeconds >= out.departureSeconds) {
+                        bestMatch = cand;
+                        break;
+                    }
+                }
+                if (bestMatch == null) {
+                    // Fallback wrap-around match (earliest unpaired Up trip matching service/cars/range)
+                    for (DiagramTrip cand : diagram.trips) {
+                        if (!cand.isUp || pairedReturnByTripId.containsKey(cand.tripId)
+                                || consumedReturnTripIds.contains(cand.tripId)) {
+                            continue;
+                        }
+                        if (out.serviceId.equals(cand.serviceId) && out.carCount == cand.carCount
+                                && out.originStationId == cand.destinationStationId
+                                && out.destinationStationId == cand.originStationId) {
+                            bestMatch = cand;
+                            break;
+                        }
+                    }
+                }
+                if (bestMatch != null) {
+                    pairedReturnByTripId.put(out.tripId, bestMatch);
+                    consumedReturnTripIds.add(bestMatch.tripId);
+                }
             }
 
             final Map<String, List<DiagramTrip>> groups = new java.util.LinkedHashMap<>();
