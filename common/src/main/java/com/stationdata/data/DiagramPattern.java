@@ -78,6 +78,7 @@ public final class DiagramPattern {
     public final String patternId;
     public final String name;
     public final String mode;
+    public final boolean isUp;
     public final int startSeconds;
     public final int endSeconds;
     public final int intervalSeconds;
@@ -89,12 +90,23 @@ public final class DiagramPattern {
                           int endSeconds,
                           int intervalSeconds,
                           List<PatternSlot> slots) {
-        this(patternId, name, MODE_OFFSET, startSeconds, endSeconds, intervalSeconds, slots);
+        this(patternId, name, MODE_OFFSET, false, startSeconds, endSeconds, intervalSeconds, slots);
     }
 
     public DiagramPattern(String patternId,
                           String name,
                           String mode,
+                          int startSeconds,
+                          int endSeconds,
+                          int intervalSeconds,
+                          List<PatternSlot> slots) {
+        this(patternId, name, mode, inferIsUp(slots), startSeconds, endSeconds, intervalSeconds, slots);
+    }
+
+    public DiagramPattern(String patternId,
+                          String name,
+                          String mode,
+                          boolean isUp,
                           int startSeconds,
                           int endSeconds,
                           int intervalSeconds,
@@ -108,7 +120,8 @@ public final class DiagramPattern {
         this.name = (name == null || name.isBlank()) ? rangeName : name.trim();
         this.mode = MODE_SEQUENCE.equalsIgnoreCase(mode == null ? "" : mode.trim())
                 ? MODE_SEQUENCE : MODE_OFFSET;
-        this.intervalSeconds = Math.max(60, intervalSeconds);
+        this.isUp = isUp;
+        this.intervalSeconds = Math.max(10, intervalSeconds);
 
         final List<PatternSlot> copy = new ArrayList<>();
         if (slots != null) {
@@ -117,6 +130,44 @@ public final class DiagramPattern {
             }
         }
         this.slots = Collections.unmodifiableList(copy);
+    }
+
+    private static boolean inferIsUp(List<PatternSlot> slots) {
+        if (slots != null) {
+            for (PatternSlot s : slots) {
+                if (s != null) return s.isUp;
+            }
+        }
+        return false;
+    }
+
+    /** Formats a duration/offset in seconds as {@code M:SS} (e.g. {@code 0:00}, {@code 3:30}, {@code 20:00}). */
+    public static String formatOffsetMSS(int seconds) {
+        final int s = Math.max(0, seconds);
+        return (s / 60) + ":" + String.format("%02d", s % 60);
+    }
+
+    /**
+     * Parses an offset/interval string in {@code M:SS} (e.g. {@code 3:30}) or plain minutes (e.g. {@code 5})
+     * into seconds. Returns {@code fallback} on invalid input.
+     */
+    public static int parseOffsetSeconds(String raw, int fallback) {
+        if (raw == null || raw.isBlank()) return fallback;
+        final String t = raw.trim().replace('：', ':');
+        try {
+            if (t.contains(":")) {
+                final String[] parts = t.split(":");
+                if (parts.length != 2) return fallback;
+                final int m = Integer.parseInt(parts[0].trim());
+                final int s = Integer.parseInt(parts[1].trim());
+                if (m < 0 || s < 0 || s > 59) return fallback;
+                return m * 60 + s;
+            }
+            final int m = Integer.parseInt(t);
+            return m >= 0 ? m * 60 : fallback;
+        } catch (NumberFormatException ignored) {
+            return fallback;
+        }
     }
 
     public String displayRangeName() {
@@ -205,7 +256,8 @@ public final class DiagramPattern {
     public boolean equals(Object o) {
         if (this == o) return true;
         if (!(o instanceof DiagramPattern that)) return false;
-        return startSeconds == that.startSeconds
+        return isUp == that.isUp
+                && startSeconds == that.startSeconds
                 && endSeconds == that.endSeconds
                 && intervalSeconds == that.intervalSeconds
                 && patternId.equals(that.patternId)
@@ -216,6 +268,6 @@ public final class DiagramPattern {
 
     @Override
     public int hashCode() {
-        return Objects.hash(patternId, name, mode, startSeconds, endSeconds, intervalSeconds, slots);
+        return Objects.hash(patternId, name, mode, isUp, startSeconds, endSeconds, intervalSeconds, slots);
     }
 }

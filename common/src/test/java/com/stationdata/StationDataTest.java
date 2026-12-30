@@ -314,7 +314,13 @@ class StationDataTest {
         assertEquals("702K", expanded.get(1).trainNumber);
         assertEquals(300L, expanded.get(1).destinationStationId);
 
-        // 1b. Fixed-sequence cycle mode (MODE_SEQUENCE: 09:00..09:20 every 5 min cycling slotExp -> slotLoc)
+        // 1b. M:SS offset parsing & formatting relative to cycle 0:00
+        assertEquals(210, DiagramPattern.parseOffsetSeconds("3:30", -1));
+        assertEquals(300, DiagramPattern.parseOffsetSeconds("5", -1));
+        assertEquals("3:30", DiagramPattern.formatOffsetMSS(210));
+        assertEquals("20:00", DiagramPattern.formatOffsetMSS(1200));
+
+        // 1c. Fixed-sequence cycle mode (MODE_SEQUENCE: 09:00..09:20 every 5 min cycling slotExp -> slotLoc)
         final DiagramPattern seqPat = new DiagramPattern(
                 "pat_seq", "", DiagramPattern.MODE_SEQUENCE, 9 * 3600, 9 * 3600 + 20 * 60, 5 * 60,
                 List.of(slotExp, slotLoc)

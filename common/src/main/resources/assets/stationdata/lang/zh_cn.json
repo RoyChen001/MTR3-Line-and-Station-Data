@@ -157,7 +157,7 @@
   "gui.stationdata.diagram.pat.add": "+ 新模板",
   "gui.stationdata.diagram.pat.start": "开始",
   "gui.stationdata.diagram.pat.end": "结束",
-  "gui.stationdata.diagram.pat.interval": "间隔(分)",
+  "gui.stationdata.diagram.pat.interval": "周期",
   "gui.stationdata.diagram.pat.mode_offset": "模式: 偏移循环",
   "gui.stationdata.diagram.pat.mode_sequence": "模式: 顺序轮发",
   "gui.stationdata.diagram.pat.add_slot": "+ 槽位",

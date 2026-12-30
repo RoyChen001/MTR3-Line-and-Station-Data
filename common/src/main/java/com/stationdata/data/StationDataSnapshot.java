@@ -617,6 +617,7 @@ public final class StationDataSnapshot {
             po.addProperty("patternId", p.patternId);
             po.addProperty("name", p.name);
             po.addProperty("mode", p.mode);
+            po.addProperty("isUp", p.isUp);
             po.addProperty("startSeconds", p.startSeconds);
             po.addProperty("endSeconds", p.endSeconds);
             po.addProperty("intervalSeconds", p.intervalSeconds);
@@ -706,10 +707,12 @@ public final class StationDataSnapshot {
                         ));
                     }
                 }
+                final boolean defaultIsUp = !slots.isEmpty() && slots.get(0).isUp;
                 patterns.add(new DiagramPattern(
                         optString(po, "patternId"),
                         optString(po, "name"),
                         optString(po, "mode"),
+                        optBoolean(po, "isUp", defaultIsUp),
                         optInt(po, "startSeconds", 6 * 3600),
                         optInt(po, "endSeconds", 9 * 3600),
                         optInt(po, "intervalSeconds", 600),

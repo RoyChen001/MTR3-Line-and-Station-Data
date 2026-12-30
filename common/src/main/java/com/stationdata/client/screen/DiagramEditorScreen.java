@@ -48,10 +48,6 @@ public final class DiagramEditorScreen extends Screen {
     private static final int TAB_TIMETABLE = 1;
     private static final int TAB_PATTERNS = 2;
 
-    private static final int DIR_ALL = 0;
-    private static final int DIR_DOWN_ONLY = 1;
-    private static final int DIR_UP_ONLY = 2;
-
     private static final int FALLBACK_HOP_SECONDS = 90;
     private static final int FALLBACK_DWELL_SECONDS = 20;
 
@@ -103,7 +99,7 @@ public final class DiagramEditorScreen extends Screen {
     }
 
     private static final class MutableSlot {
-        String offsetMinText;
+        String offsetText;
         String serviceId;
         boolean isUp;
         String carCountText;
@@ -113,7 +109,7 @@ public final class DiagramEditorScreen extends Screen {
         String startNumText;
 
         MutableSlot(DiagramPattern.PatternSlot src) {
-            this.offsetMinText = String.valueOf(src.offsetSeconds / 60);
+            this.offsetText = DiagramPattern.formatOffsetMSS(src.offsetSeconds);
             this.serviceId = src.serviceId;
             this.isUp = src.isUp;
             this.carCountText = src.carCount > 0 ? String.valueOf(src.carCount) : "0";
@@ -123,8 +119,8 @@ public final class DiagramEditorScreen extends Screen {
             this.startNumText = src.startNumber > 0 ? String.valueOf(src.startNumber) : "";
         }
 
-        MutableSlot(String serviceId, boolean isUp, int offsetMin) {
-            this.offsetMinText = String.valueOf(offsetMin);
+        MutableSlot(String serviceId, boolean isUp, int offsetSeconds) {
+            this.offsetText = DiagramPattern.formatOffsetMSS(offsetSeconds);
             this.serviceId = serviceId == null ? "" : serviceId;
             this.isUp = isUp;
             this.carCountText = "0";
@@ -134,12 +130,12 @@ public final class DiagramEditorScreen extends Screen {
             this.startNumText = isUp ? "702" : "701";
         }
 
-        DiagramPattern.PatternSlot toImmutable() {
-            final int offMin = parseNonNegInt(offsetMinText, 0);
+        DiagramPattern.PatternSlot toImmutable(boolean patternIsUp) {
+            final int offSec = DiagramPattern.parseOffsetSeconds(offsetText, 0);
             final int cars = parseNonNegInt(carCountText, 0);
             final int startNum = parseNonNegInt(startNumText, 0);
             return new DiagramPattern.PatternSlot(
-                    offMin * 60, serviceId, isUp, cars,
+                    offSec, serviceId, patternIsUp, cars,
                     originStationId, destinationStationId, "",
                     trainNumberPrefix, startNum, 2
             );
@@ -149,29 +145,42 @@ public final class DiagramEditorScreen extends Screen {
     private static final class MutablePattern {
         String patternId;
         String mode;
+        boolean isUp;
         String startTimeText;
         String endTimeText;
-        String intervalMinText;
+        String intervalText;
         final List<MutableSlot> slots = new ArrayList<>();
 
         MutablePattern(DiagramPattern src) {
             this.patternId = src.patternId;
             this.mode = src.mode;
+            this.isUp = src.isUp;
             this.startTimeText = DiagramTrip.formatTimeHHMM(src.startSeconds);
             this.endTimeText = DiagramTrip.formatTimeHHMM(src.endSeconds);
-            this.intervalMinText = String.valueOf(Math.max(1, src.intervalSeconds / 60));
+            this.intervalText = DiagramPattern.formatOffsetMSS(src.intervalSeconds);
             for (DiagramPattern.PatternSlot s : src.slots) {
                 this.slots.add(new MutableSlot(s));
             }
         }
 
-        MutablePattern(String defaultServiceId) {
+        MutablePattern(String defaultServiceId, boolean isUp) {
             this.patternId = DiagramPattern.newPatternId();
-            this.mode = DiagramPattern.MODE_SEQUENCE;
+            this.mode = DiagramPattern.MODE_OFFSET;
+            this.isUp = isUp;
             this.startTimeText = "07:00";
             this.endTimeText = "09:00";
-            this.intervalMinText = "10";
-            this.slots.add(new MutableSlot(defaultServiceId, false, 0));
+            this.intervalText = "20:00";
+            this.slots.add(new MutableSlot(defaultServiceId, isUp, 0));
+        }
+
+        int startSecondsForSort() {
+            final int s = DiagramTrip.parseTimeSeconds(startTimeText);
+            return s >= 0 ? s : Integer.MAX_VALUE;
+        }
+
+        int endSecondsForSort() {
+            final int e = DiagramTrip.parseTimeSeconds(endTimeText);
+            return e >= 0 ? e : Integer.MAX_VALUE;
         }
 
         String displayRangeLabel() {
@@ -187,12 +196,12 @@ public final class DiagramEditorScreen extends Screen {
             if (s < 0) s = 7 * 3600;
             int e = DiagramTrip.parseTimeSeconds(endTimeText);
             if (e < 0) e = 9 * 3600;
-            final int intervalMin = Math.max(1, parseNonNegInt(intervalMinText, 10));
+            final int intervalSec = Math.max(10, DiagramPattern.parseOffsetSeconds(intervalText, 20 * 60));
             final List<DiagramPattern.PatternSlot> outSlots = new ArrayList<>(slots.size());
             for (MutableSlot ms : slots) {
-                outSlots.add(ms.toImmutable());
+                outSlots.add(ms.toImmutable(isUp));
             }
-            return new DiagramPattern(patternId, displayRangeLabel(), mode, s, e, intervalMin * 60, outSlots);
+            return new DiagramPattern(patternId, displayRangeLabel(), mode, isUp, s, e, intervalSec, outSlots);
         }
     }
 
@@ -213,7 +222,7 @@ public final class DiagramEditorScreen extends Screen {
     private final Map<String, DiagramRecord> workingDiagrams = new LinkedHashMap<>();
 
     private int activeTab = TAB_DIAGRAM;
-    private int dirFilter = DIR_ALL;
+    private boolean activeIsUp = false; // Two separate tables: Down (false) / Up (true)
     private String selectedLineId = "";
     private String selectedDiagramId = "";
     private String diagramName = "";
@@ -224,7 +233,7 @@ public final class DiagramEditorScreen extends Screen {
     private final Map<String, Long> preservedDepotBindings = new LinkedHashMap<>();
 
     private String selectedTripId = "";
-    private int selectedPatternIdx = 0;
+    private String selectedPatternId = "";
     private int patternSlotPage = 0;
     private int timetableColOffset = 0;
 
@@ -279,7 +288,7 @@ public final class DiagramEditorScreen extends Screen {
         this.selectedLineId = lineId == null ? "" : lineId;
         this.selectedTripId = "";
         this.timetableColOffset = 0;
-        this.selectedPatternIdx = 0;
+        this.selectedPatternId = "";
         this.patternSlotPage = 0;
 
         final List<DiagramRecord> forLine = diagramsForSelectedLine();
@@ -424,19 +433,31 @@ public final class DiagramEditorScreen extends Screen {
         addRenderableWidget(Button.builder(Component.translatable("gui.stationdata.diagram.save_sync"), b -> saveAndSync())
                 .bounds(this.width - margin - backW - 4 - saveW, topY, saveW, 18).build());
 
-        // 3 View Tabs
+        // 3 View Tabs + Two-table Direction Switch (Down / Up) right next to tabs
         final int tabY = 28;
-        final int tabW = 78;
+        final int tabW = 72;
+        int tx = margin;
         addRenderableWidget(Button.builder(Component.translatable("gui.stationdata.diagram.tab.chart"), b -> switchTab(TAB_DIAGRAM))
-                .bounds(margin, tabY, tabW, 18).build()).active = activeTab != TAB_DIAGRAM;
+                .bounds(tx, tabY, tabW, 18).build()).active = activeTab != TAB_DIAGRAM;
+        tx += tabW + 3;
         addRenderableWidget(Button.builder(Component.translatable("gui.stationdata.diagram.tab.timetable"), b -> switchTab(TAB_TIMETABLE))
-                .bounds(margin + tabW + 3, tabY, tabW, 18).build()).active = activeTab != TAB_TIMETABLE;
+                .bounds(tx, tabY, tabW, 18).build()).active = activeTab != TAB_TIMETABLE;
+        tx += tabW + 3;
         addRenderableWidget(Button.builder(Component.translatable("gui.stationdata.diagram.tab.patterns"), b -> switchTab(TAB_PATTERNS))
-                .bounds(margin + (tabW + 3) * 2, tabY, tabW + 8, 18).build()).active = activeTab != TAB_PATTERNS;
+                .bounds(tx, tabY, tabW + 6, 18).build()).active = activeTab != TAB_PATTERNS;
+        tx += tabW + 14;
+
+        final int dirBtnW = 38;
+        addRenderableWidget(Button.builder(Component.translatable("gui.stationdata.diagram.dir_down"), b -> switchDirection(false))
+                .bounds(tx, tabY, dirBtnW, 18).build()).active = activeIsUp;
+        tx += dirBtnW + 2;
+        addRenderableWidget(Button.builder(Component.translatable("gui.stationdata.diagram.dir_up"), b -> switchDirection(true))
+                .bounds(tx, tabY, dirBtnW, 18).build()).active = !activeIsUp;
+        tx += dirBtnW + 8;
 
         // Diagram name box on right of tab row
-        final int nameBoxW = Math.min(110, Math.max(60, this.width - margin * 2 - (tabW + 3) * 3 - 20));
-        if (nameBoxW >= 60) {
+        final int nameBoxW = Math.min(100, this.width - margin - tx);
+        if (nameBoxW >= 54) {
             addBox(this.width - margin - nameBoxW, tabY, nameBoxW, diagramName, s -> diagramName = s);
         }
 
@@ -465,18 +486,25 @@ public final class DiagramEditorScreen extends Screen {
         init();
     }
 
+    private void switchDirection(boolean isUp) {
+        if (this.activeIsUp == isUp) return;
+        if (this.activeTab == TAB_PATTERNS) {
+            autoExpandPatterns(false);
+        }
+        this.activeIsUp = isUp;
+        this.selectedTripId = "";
+        this.selectedPatternId = "";
+        this.patternSlotPage = 0;
+        this.timetableColOffset = 0;
+        init();
+    }
+
     private void initDiagramTab(int x0, int y0, int w, int bottomY, LineRecord line) {
         // Toolbar row
         int bx = x0;
-        addRenderableWidget(Button.builder(dirFilterLabel(), b -> {
-            dirFilter = (dirFilter + 1) % 3;
-            init();
-        }).bounds(bx, y0, 56, 18).build());
-        bx += 60;
-
         addRenderableWidget(Button.builder(Component.translatable("gui.stationdata.diagram.add_trip"), b -> {
             final String defaultSvc = line.services.isEmpty() ? "" : line.services.get(0).id;
-            final MutableTrip nt = new MutableTrip(defaultSvc, dirFilter == DIR_UP_ONLY, currentLocalSeconds() / 60 * 60);
+            final MutableTrip nt = new MutableTrip(defaultSvc, activeIsUp, currentLocalSeconds() / 60 * 60);
             editTrips.add(nt);
             editTrips.sort(Comparator.comparingInt(t -> t.departureSeconds));
             selectedTripId = nt.tripId;
@@ -577,16 +605,9 @@ public final class DiagramEditorScreen extends Screen {
 
     private void initTimetableTab(int x0, int y0, int w, int bottomY, LineRecord line) {
         int bx = x0;
-        addRenderableWidget(Button.builder(dirFilterLabel(), b -> {
-            dirFilter = (dirFilter + 1) % 3;
-            timetableColOffset = 0;
-            init();
-        }).bounds(bx, y0, 56, 18).build());
-        bx += 60;
-
         addRenderableWidget(Button.builder(Component.translatable("gui.stationdata.diagram.add_trip"), b -> {
             final String defaultSvc = line.services.isEmpty() ? "" : line.services.get(0).id;
-            final MutableTrip nt = new MutableTrip(defaultSvc, dirFilter == DIR_UP_ONLY, currentLocalSeconds() / 60 * 60);
+            final MutableTrip nt = new MutableTrip(defaultSvc, activeIsUp, currentLocalSeconds() / 60 * 60);
             editTrips.add(nt);
             editTrips.sort(Comparator.comparingInt(t -> t.departureSeconds));
             selectedTripId = nt.tripId;
@@ -633,47 +654,72 @@ public final class DiagramEditorScreen extends Screen {
         next.active = timetableColOffset < maxOffset;
     }
 
+    private List<MutablePattern> currentDirectionPatternsSorted() {
+        final List<MutablePattern> list = new ArrayList<>();
+        for (MutablePattern mp : editPatterns) {
+            if (mp.isUp == activeIsUp) {
+                list.add(mp);
+            }
+        }
+        list.sort(Comparator.comparingInt(MutablePattern::startSecondsForSort)
+                .thenComparingInt(MutablePattern::endSecondsForSort));
+        return list;
+    }
+
+    private MutablePattern findSelectedPattern(List<MutablePattern> dirPatterns) {
+        if (dirPatterns.isEmpty()) {
+            selectedPatternId = "";
+            return null;
+        }
+        for (MutablePattern mp : dirPatterns) {
+            if (mp.patternId.equals(selectedPatternId)) {
+                return mp;
+            }
+        }
+        final MutablePattern first = dirPatterns.get(0);
+        selectedPatternId = first.patternId;
+        return first;
+    }
+
     private void initPatternsTab(int x0, int y0, int w, int bottomY, LineRecord line) {
         this.patListX = x0;
         this.patListW = Math.min(116, Math.max(90, w / 4));
         this.patFormX = x0 + patListW + 8;
         this.patFormW = Math.max(180, w - patListW - 8);
 
-        if (selectedPatternIdx >= editPatterns.size()) {
-            selectedPatternIdx = Math.max(0, editPatterns.size() - 1);
-        }
+        final List<MutablePattern> dirPatterns = currentDirectionPatternsSorted();
+        final MutablePattern pat = findSelectedPattern(dirPatterns);
 
         addRenderableWidget(Button.builder(Component.translatable("gui.stationdata.diagram.pat.add"), b -> {
             final String defSvc = line.services.isEmpty() ? "" : line.services.get(0).id;
-            editPatterns.add(new MutablePattern(defSvc));
-            selectedPatternIdx = editPatterns.size() - 1;
+            final MutablePattern np = new MutablePattern(defSvc, activeIsUp);
+            editPatterns.add(np);
+            selectedPatternId = np.patternId;
             patternSlotPage = 0;
             patternsDirty = true;
             init();
         }).bounds(patListX, y0, patListW, 18).build());
 
         int ly = y0 + 22;
-        for (int i = 0; i < editPatterns.size() && ly + 18 <= bottomY; i++) {
-            final int idx = i;
-            final MutablePattern mp = editPatterns.get(idx);
+        for (MutablePattern mp : dirPatterns) {
+            if (ly + 18 > bottomY) break;
             final String title = mp.displayRangeLabel();
             final Button pb = addRenderableWidget(Button.builder(Component.literal(clipByWidth(title, patListW - 8)), b -> {
-                selectedPatternIdx = idx;
+                selectedPatternId = mp.patternId;
                 patternSlotPage = 0;
                 init();
             }).bounds(patListX, ly, patListW, 18).build());
-            pb.active = idx != selectedPatternIdx;
+            pb.active = !mp.patternId.equals(selectedPatternId);
             ly += 20;
         }
 
-        if (editPatterns.isEmpty()) {
+        if (pat == null) {
             return;
         }
 
-        final MutablePattern pat = editPatterns.get(selectedPatternIdx);
         final boolean isSeqMode = DiagramPattern.MODE_SEQUENCE.equals(pat.mode);
 
-        // Row 1 (boxes at y0 + 11, labels drawn at y0): Start, End, Interval(min), Mode toggle
+        // Row 1 (boxes at y0 + 11, labels drawn at y0): Start, End, Interval(M:SS), Mode toggle
         final int r1Y = y0 + 11;
         final EditBox startBox = addBox(patFormX, r1Y, 46, pat.startTimeText, s -> {
             pat.startTimeText = s;
@@ -687,26 +733,26 @@ public final class DiagramEditorScreen extends Screen {
         });
         endBox.setHint(Component.literal("09:00"));
 
-        final EditBox intBox = addBox(patFormX + 104, r1Y, 38, pat.intervalMinText, s -> {
-            pat.intervalMinText = s;
+        final EditBox intBox = addBox(patFormX + 104, r1Y, 42, pat.intervalText, s -> {
+            pat.intervalText = s;
             patternsDirty = true;
         });
-        intBox.setHint(Component.literal("10"));
+        intBox.setHint(Component.literal("20:00"));
 
-        final int modeW = Math.max(76, patFormW - 148);
+        final int modeW = Math.max(76, patFormW - 152);
         addRenderableWidget(Button.builder(Component.translatable(isSeqMode
                 ? "gui.stationdata.diagram.pat.mode_sequence"
                 : "gui.stationdata.diagram.pat.mode_offset"), b -> {
             pat.mode = isSeqMode ? DiagramPattern.MODE_OFFSET : DiagramPattern.MODE_SEQUENCE;
             patternsDirty = true;
             init();
-        }).bounds(patFormX + 148, r1Y, modeW, 18).build());
+        }).bounds(patFormX + 152, r1Y, modeW, 18).build());
 
         // Row 2: Add Slot + Expand All + Delete Pattern
         final int row2Y = y0 + 34;
         addRenderableWidget(Button.builder(Component.translatable("gui.stationdata.diagram.pat.add_slot"), b -> {
             final String defSvc = line.services.isEmpty() ? "" : line.services.get(0).id;
-            pat.slots.add(new MutableSlot(defSvc, false, pat.slots.size() * 5));
+            pat.slots.add(new MutableSlot(defSvc, pat.isUp, pat.slots.size() * 300));
             patternsDirty = true;
             init();
         }).bounds(patFormX, row2Y, 52, 18).build());
@@ -719,11 +765,9 @@ public final class DiagramEditorScreen extends Screen {
         }).bounds(patFormX + 56, row2Y, 64, 18).build());
 
         addRenderableWidget(Button.builder(Component.translatable("gui.stationdata.line.svc.del"), b -> {
-            final MutablePattern removed = editPatterns.remove(selectedPatternIdx);
-            if (removed != null) {
-                editTrips.removeIf(t -> removed.patternId.equals(t.patternGroupId));
-            }
-            selectedPatternIdx = Math.max(0, selectedPatternIdx - 1);
+            editPatterns.removeIf(mp -> mp.patternId.equals(pat.patternId));
+            editTrips.removeIf(t -> pat.patternId.equals(t.patternGroupId));
+            selectedPatternId = "";
             patternsDirty = true;
             init();
         }).bounds(patFormX + patFormW - 34, row2Y, 34, 18).build());
@@ -735,7 +779,7 @@ public final class DiagramEditorScreen extends Screen {
         if (patternSlotPage >= totalPages) patternSlotPage = totalPages - 1;
         if (patternSlotPage < 0) patternSlotPage = 0;
 
-        this.patDestW = Math.max(52, patFormW - 224);
+        this.patDestW = Math.max(52, patFormW - 204);
         final int sStart = patternSlotPage * perPage;
         final int sEnd = Math.min(pat.slots.size(), sStart + perPage);
         int sy = slotsTop;
@@ -745,32 +789,24 @@ public final class DiagramEditorScreen extends Screen {
             int sx = patFormX;
             if (isSeqMode) {
                 final Button ordBtn = addRenderableWidget(Button.builder(Component.literal("#" + (sIdx + 1)), b -> {
-                }).bounds(sx, sy, 28, 18).build());
+                }).bounds(sx, sy, 38, 18).build());
                 ordBtn.active = false;
             } else {
-                final EditBox offBox = addBox(sx, sy, 28, slot.offsetMinText, s -> {
-                    slot.offsetMinText = s;
+                final EditBox offBox = addBox(sx, sy, 38, slot.offsetText, s -> {
+                    slot.offsetText = s;
                     patternsDirty = true;
                 });
-                offBox.setHint(Component.literal("0"));
+                offBox.setHint(Component.literal("0:00"));
             }
-            sx += 30;
+            sx += 40;
 
             final String svcName = serviceDisplayName(line, slot.serviceId);
-            addRenderableWidget(Button.builder(Component.literal(clipByWidth(svcName, 52)), b -> {
+            addRenderableWidget(Button.builder(Component.literal(clipByWidth(svcName, 54)), b -> {
                 slot.serviceId = cycleServiceId(line, slot.serviceId);
                 patternsDirty = true;
                 init();
-            }).bounds(sx, sy, 58, 18).build());
-            sx += 60;
-
-            addRenderableWidget(Button.builder(Component.translatable(slot.isUp
-                    ? "gui.stationdata.diagram.dir_up" : "gui.stationdata.diagram.dir_down"), b -> {
-                slot.isUp = !slot.isUp;
-                patternsDirty = true;
-                init();
-            }).bounds(sx, sy, 34, 18).build());
-            sx += 36;
+            }).bounds(sx, sy, 60, 18).build());
+            sx += 62;
 
             final String destName = endpointStationLabel(line, slot.destinationStationId, false);
             addRenderableWidget(Button.builder(Component.literal(clipByWidth(destName, patDestW - 6)), b -> {
@@ -1193,16 +1229,16 @@ public final class DiagramEditorScreen extends Screen {
 
     private void renderPatternsHeaders(GuiGraphics g) {
         g.fill(patListX + patListW + 3, 50, patListX + patListW + 4, this.height - 16, 0x44FFFFFF);
-        if (editPatterns.isEmpty()) {
+        final MutablePattern pat = findSelectedPattern(currentDirectionPatternsSorted());
+        if (pat == null) {
             g.drawString(this.font, Component.translatable("gui.stationdata.diagram.pat.empty"),
                     patFormX, 60, 0xAAAAAA);
             return;
         }
-        final MutablePattern pat = editPatterns.get(selectedPatternIdx);
         final boolean isSeqMode = DiagramPattern.MODE_SEQUENCE.equals(pat.mode);
         final int y0 = 50;
 
-        // Top row labels above Start, End, Interval(min)
+        // Top row labels above Start, End, Interval(M:SS)
         g.drawString(this.font, Component.translatable("gui.stationdata.diagram.pat.start"), patFormX, y0, 0xCCCCCC);
         g.drawString(this.font, Component.translatable("gui.stationdata.diagram.pat.end"), patFormX + 52, y0, 0xCCCCCC);
         g.drawString(this.font, Component.translatable("gui.stationdata.diagram.pat.interval"), patFormX + 104, y0, 0xCCCCCC);
@@ -1218,11 +1254,9 @@ public final class DiagramEditorScreen extends Screen {
         g.drawString(this.font, Component.translatable(isSeqMode
                 ? "gui.stationdata.diagram.col.order"
                 : "gui.stationdata.diagram.col.offset"), hx, hy, 0xCCCCCC);
-        hx += 30;
+        hx += 40;
         g.drawString(this.font, Component.translatable("gui.stationdata.diagram.col.service"), hx, hy, 0xCCCCCC);
-        hx += 60;
-        g.drawString(this.font, Component.translatable("gui.stationdata.diagram.col.dir"), hx, hy, 0xCCCCCC);
-        hx += 36;
+        hx += 62;
         g.drawString(this.font, Component.translatable("gui.stationdata.diagram.col.dest"), hx, hy, 0xCCCCCC);
         hx += patDestW + 2;
         g.drawString(this.font, Component.translatable("gui.stationdata.diagram.col.cars"), hx, hy, 0xCCCCCC);
@@ -1373,8 +1407,7 @@ public final class DiagramEditorScreen extends Screen {
     private List<MutableTrip> filteredTrips() {
         final List<MutableTrip> out = new ArrayList<>();
         for (MutableTrip t : editTrips) {
-            if (dirFilter == DIR_DOWN_ONLY && t.isUp) continue;
-            if (dirFilter == DIR_UP_ONLY && !t.isUp) continue;
+            if (t.isUp != activeIsUp) continue;
             out.add(t);
         }
         return out;
@@ -1386,12 +1419,6 @@ public final class DiagramEditorScreen extends Screen {
             if (t.tripId.equals(selectedTripId)) return t;
         }
         return null;
-    }
-
-    private Component dirFilterLabel() {
-        if (dirFilter == DIR_DOWN_ONLY) return Component.translatable("gui.stationdata.dir.down");
-        if (dirFilter == DIR_UP_ONLY) return Component.translatable("gui.stationdata.dir.up");
-        return Component.translatable("gui.stationdata.dir.both");
     }
 
     private static LineService findService(LineRecord line, String serviceId) {
