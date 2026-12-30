@@ -148,7 +148,7 @@ public final class DiagramEditorScreen extends Screen {
 
     private static final class MutablePattern {
         String patternId;
-        String name;
+        String mode;
         String startTimeText;
         String endTimeText;
         String intervalMinText;
@@ -156,7 +156,7 @@ public final class DiagramEditorScreen extends Screen {
 
         MutablePattern(DiagramPattern src) {
             this.patternId = src.patternId;
-            this.name = src.name;
+            this.mode = src.mode;
             this.startTimeText = DiagramTrip.formatTimeHHMM(src.startSeconds);
             this.endTimeText = DiagramTrip.formatTimeHHMM(src.endSeconds);
             this.intervalMinText = String.valueOf(Math.max(1, src.intervalSeconds / 60));
@@ -165,13 +165,21 @@ public final class DiagramEditorScreen extends Screen {
             }
         }
 
-        MutablePattern(String name, String defaultServiceId) {
+        MutablePattern(String defaultServiceId) {
             this.patternId = DiagramPattern.newPatternId();
-            this.name = name;
+            this.mode = DiagramPattern.MODE_SEQUENCE;
             this.startTimeText = "07:00";
             this.endTimeText = "09:00";
-            this.intervalMinText = "15";
+            this.intervalMinText = "10";
             this.slots.add(new MutableSlot(defaultServiceId, false, 0));
+        }
+
+        String displayRangeLabel() {
+            final int s = DiagramTrip.parseTimeSeconds(startTimeText);
+            final int e = DiagramTrip.parseTimeSeconds(endTimeText);
+            final String sStr = s >= 0 ? DiagramTrip.formatTimeHHMM(s) : startTimeText.trim();
+            final String eStr = e >= 0 ? DiagramTrip.formatTimeHHMM(e) : endTimeText.trim();
+            return sStr + "-" + eStr;
         }
 
         DiagramPattern toImmutable() {
@@ -179,12 +187,12 @@ public final class DiagramEditorScreen extends Screen {
             if (s < 0) s = 7 * 3600;
             int e = DiagramTrip.parseTimeSeconds(endTimeText);
             if (e < 0) e = 9 * 3600;
-            final int intervalMin = Math.max(1, parseNonNegInt(intervalMinText, 15));
+            final int intervalMin = Math.max(1, parseNonNegInt(intervalMinText, 10));
             final List<DiagramPattern.PatternSlot> outSlots = new ArrayList<>(slots.size());
             for (MutableSlot ms : slots) {
                 outSlots.add(ms.toImmutable());
             }
-            return new DiagramPattern(patternId, name, s, e, intervalMin * 60, outSlots);
+            return new DiagramPattern(patternId, displayRangeLabel(), mode, s, e, intervalMin * 60, outSlots);
         }
     }
 
@@ -233,7 +241,8 @@ public final class DiagramEditorScreen extends Screen {
     private int ttX, ttY, ttW, ttH;
     private int ttColW = 54;
     private int ttVisibleCols = 6;
-    private int patListX, patListW, patFormX, patFormW;
+    private int patListX, patListW, patFormX, patFormW, patDestW;
+    private boolean patternsDirty = false;
 
     private String statusMessage = "";
     private boolean statusIsError = false;
@@ -319,6 +328,7 @@ public final class DiagramEditorScreen extends Screen {
         this.preservedDepotBindings.clear();
         this.preservedDepotBindings.putAll(rec.depotBindings);
         this.selectedTripId = "";
+        this.patternsDirty = false;
     }
 
     private void startNewDiagram(String defaultName) {
@@ -330,6 +340,7 @@ public final class DiagramEditorScreen extends Screen {
         this.preservedRouteBindings.clear();
         this.preservedDepotBindings.clear();
         this.selectedTripId = "";
+        this.patternsDirty = false;
     }
 
     private List<DiagramRecord> diagramsForSelectedLine() {
@@ -446,6 +457,9 @@ public final class DiagramEditorScreen extends Screen {
     }
 
     private void switchTab(int nextTab) {
+        if (this.activeTab == TAB_PATTERNS && nextTab != TAB_PATTERNS) {
+            autoExpandPatterns(false);
+        }
         this.activeTab = nextTab;
         this.statusMessage = "";
         init();
@@ -631,12 +645,10 @@ public final class DiagramEditorScreen extends Screen {
 
         addRenderableWidget(Button.builder(Component.translatable("gui.stationdata.diagram.pat.add"), b -> {
             final String defSvc = line.services.isEmpty() ? "" : line.services.get(0).id;
-            editPatterns.add(new MutablePattern(
-                    Component.translatable("gui.stationdata.diagram.pat.default_name", editPatterns.size() + 1).getString(),
-                    defSvc
-            ));
+            editPatterns.add(new MutablePattern(defSvc));
             selectedPatternIdx = editPatterns.size() - 1;
             patternSlotPage = 0;
+            patternsDirty = true;
             init();
         }).bounds(patListX, y0, patListW, 18).build());
 
@@ -644,7 +656,7 @@ public final class DiagramEditorScreen extends Screen {
         for (int i = 0; i < editPatterns.size() && ly + 18 <= bottomY; i++) {
             final int idx = i;
             final MutablePattern mp = editPatterns.get(idx);
-            final String title = mp.name.isEmpty() ? ("Pattern #" + (idx + 1)) : mp.name;
+            final String title = mp.displayRangeLabel();
             final Button pb = addRenderableWidget(Button.builder(Component.literal(clipByWidth(title, patListW - 8)), b -> {
                 selectedPatternIdx = idx;
                 patternSlotPage = 0;
@@ -659,45 +671,71 @@ public final class DiagramEditorScreen extends Screen {
         }
 
         final MutablePattern pat = editPatterns.get(selectedPatternIdx);
-        // Row 1: Pattern name + Start + End + Interval(min)
-        final int nameW = Math.max(60, patFormW - 156);
-        addBox(patFormX, y0, nameW, pat.name, s -> pat.name = s);
-        int rx = patFormX + nameW + 4;
-        addBox(rx, y0, 46, pat.startTimeText, s -> pat.startTimeText = s); rx += 50;
-        addBox(rx, y0, 46, pat.endTimeText, s -> pat.endTimeText = s); rx += 50;
-        final EditBox intBox = addBox(rx, y0, 34, pat.intervalMinText, s -> pat.intervalMinText = s);
-        intBox.setHint(Component.literal("15"));
+        final boolean isSeqMode = DiagramPattern.MODE_SEQUENCE.equals(pat.mode);
 
-        // Row 2: Add Slot + Expand (Replace) + Expand (Append) + Delete Pattern
-        final int row2Y = y0 + 22;
-        int ax = patFormX;
+        // Row 1 (boxes at y0 + 11, labels drawn at y0): Start, End, Interval(min), Mode toggle
+        final int r1Y = y0 + 11;
+        final EditBox startBox = addBox(patFormX, r1Y, 46, pat.startTimeText, s -> {
+            pat.startTimeText = s;
+            patternsDirty = true;
+        });
+        startBox.setHint(Component.literal("07:00"));
+
+        final EditBox endBox = addBox(patFormX + 52, r1Y, 46, pat.endTimeText, s -> {
+            pat.endTimeText = s;
+            patternsDirty = true;
+        });
+        endBox.setHint(Component.literal("09:00"));
+
+        final EditBox intBox = addBox(patFormX + 104, r1Y, 38, pat.intervalMinText, s -> {
+            pat.intervalMinText = s;
+            patternsDirty = true;
+        });
+        intBox.setHint(Component.literal("10"));
+
+        final int modeW = Math.max(76, patFormW - 148);
+        addRenderableWidget(Button.builder(Component.translatable(isSeqMode
+                ? "gui.stationdata.diagram.pat.mode_sequence"
+                : "gui.stationdata.diagram.pat.mode_offset"), b -> {
+            pat.mode = isSeqMode ? DiagramPattern.MODE_OFFSET : DiagramPattern.MODE_SEQUENCE;
+            patternsDirty = true;
+            init();
+        }).bounds(patFormX + 148, r1Y, modeW, 18).build());
+
+        // Row 2: Add Slot + Expand All + Delete Pattern
+        final int row2Y = y0 + 34;
         addRenderableWidget(Button.builder(Component.translatable("gui.stationdata.diagram.pat.add_slot"), b -> {
             final String defSvc = line.services.isEmpty() ? "" : line.services.get(0).id;
             pat.slots.add(new MutableSlot(defSvc, false, pat.slots.size() * 5));
+            patternsDirty = true;
             init();
-        }).bounds(ax, row2Y, 48, 18).build());
-        ax += 52;
+        }).bounds(patFormX, row2Y, 52, 18).build());
 
-        addRenderableWidget(Button.builder(Component.translatable("gui.stationdata.diagram.pat.expand_replace"), b -> expandPattern(pat, true))
-                .bounds(ax, row2Y, 76, 18).build());
-        ax += 80;
-
-        addRenderableWidget(Button.builder(Component.translatable("gui.stationdata.diagram.pat.expand_append"), b -> expandPattern(pat, false))
-                .bounds(ax, row2Y, 52, 18).build());
+        addRenderableWidget(Button.builder(Component.translatable("gui.stationdata.diagram.pat.expand_all"), b -> {
+            final int total = autoExpandPatterns(true);
+            statusIsError = false;
+            statusMessage = Component.translatable("gui.stationdata.diagram.pat.expanded", total, editTrips.size()).getString();
+            switchTab(TAB_DIAGRAM);
+        }).bounds(patFormX + 56, row2Y, 64, 18).build());
 
         addRenderableWidget(Button.builder(Component.translatable("gui.stationdata.line.svc.del"), b -> {
-            editPatterns.remove(selectedPatternIdx);
+            final MutablePattern removed = editPatterns.remove(selectedPatternIdx);
+            if (removed != null) {
+                editTrips.removeIf(t -> removed.patternId.equals(t.patternGroupId));
+            }
             selectedPatternIdx = Math.max(0, selectedPatternIdx - 1);
+            patternsDirty = true;
             init();
         }).bounds(patFormX + patFormW - 34, row2Y, 34, 18).build());
 
-        // Slot rows
-        final int slotsTop = y0 + 56;
+        // Slot rows (column headers at y0 + 56, rows start at y0 + 68)
+        final int slotsTop = y0 + 68;
         final int perPage = Math.max(1, (bottomY - slotsTop - 20) / 22);
         final int totalPages = Math.max(1, (pat.slots.size() + perPage - 1) / perPage);
         if (patternSlotPage >= totalPages) patternSlotPage = totalPages - 1;
         if (patternSlotPage < 0) patternSlotPage = 0;
 
+        this.patDestW = Math.max(52, patFormW - 224);
         final int sStart = patternSlotPage * perPage;
         final int sEnd = Math.min(pat.slots.size(), sStart + perPage);
         int sy = slotsTop;
@@ -705,36 +743,66 @@ public final class DiagramEditorScreen extends Screen {
             final int sIdx = i;
             final MutableSlot slot = pat.slots.get(sIdx);
             int sx = patFormX;
-            addBox(sx, sy, 28, slot.offsetMinText, s -> slot.offsetMinText = s); sx += 30;
+            if (isSeqMode) {
+                final Button ordBtn = addRenderableWidget(Button.builder(Component.literal("#" + (sIdx + 1)), b -> {
+                }).bounds(sx, sy, 28, 18).build());
+                ordBtn.active = false;
+            } else {
+                final EditBox offBox = addBox(sx, sy, 28, slot.offsetMinText, s -> {
+                    slot.offsetMinText = s;
+                    patternsDirty = true;
+                });
+                offBox.setHint(Component.literal("0"));
+            }
+            sx += 30;
 
             final String svcName = serviceDisplayName(line, slot.serviceId);
-            addRenderableWidget(Button.builder(Component.literal(clipByWidth(svcName, 54)), b -> {
+            addRenderableWidget(Button.builder(Component.literal(clipByWidth(svcName, 52)), b -> {
                 slot.serviceId = cycleServiceId(line, slot.serviceId);
+                patternsDirty = true;
                 init();
-            }).bounds(sx, sy, 60, 18).build());
-            sx += 62;
+            }).bounds(sx, sy, 58, 18).build());
+            sx += 60;
 
             addRenderableWidget(Button.builder(Component.translatable(slot.isUp
                     ? "gui.stationdata.diagram.dir_up" : "gui.stationdata.diagram.dir_down"), b -> {
                 slot.isUp = !slot.isUp;
+                patternsDirty = true;
                 init();
             }).bounds(sx, sy, 34, 18).build());
             sx += 36;
 
-            final int destW = Math.max(54, patFormW - 228);
             final String destName = endpointStationLabel(line, slot.destinationStationId, false);
-            addRenderableWidget(Button.builder(Component.literal(clipByWidth(destName, destW - 6)), b -> {
+            addRenderableWidget(Button.builder(Component.literal(clipByWidth(destName, patDestW - 6)), b -> {
                 slot.destinationStationId = cycleEndpointStation(line, slot.destinationStationId);
+                patternsDirty = true;
                 init();
-            }).bounds(sx, sy, destW, 18).build());
-            sx += destW + 2;
+            }).bounds(sx, sy, patDestW, 18).build());
+            sx += patDestW + 2;
 
-            addBox(sx, sy, 24, slot.carCountText, s -> slot.carCountText = s); sx += 26;
-            addBox(sx, sy, 28, slot.startNumText, s -> slot.startNumText = s); sx += 30;
-            addBox(sx, sy, 20, slot.trainNumberPrefix, s -> slot.trainNumberPrefix = s);
+            final EditBox cBox = addBox(sx, sy, 24, slot.carCountText, s -> {
+                slot.carCountText = s;
+                patternsDirty = true;
+            });
+            cBox.setHint(Component.literal("0"));
+            sx += 26;
+
+            final EditBox nBox = addBox(sx, sy, 28, slot.startNumText, s -> {
+                slot.startNumText = s;
+                patternsDirty = true;
+            });
+            nBox.setHint(Component.literal("701"));
+            sx += 30;
+
+            final EditBox pBox = addBox(sx, sy, 20, slot.trainNumberPrefix, s -> {
+                slot.trainNumberPrefix = s;
+                patternsDirty = true;
+            });
+            pBox.setHint(Component.literal("M"));
 
             addRenderableWidget(Button.builder(Component.literal("×"), b -> {
                 pat.slots.remove(sIdx);
+                patternsDirty = true;
                 init();
             }).bounds(patFormX + patFormW - 18, sy, 18, 18).build());
             sy += 22;
@@ -753,19 +821,41 @@ public final class DiagramEditorScreen extends Screen {
         }
     }
 
-    private void expandPattern(MutablePattern pat, boolean replaceExistingFromSamePattern) {
-        final DiagramPattern imm = pat.toImmutable();
-        final List<DiagramTrip> generated = imm.expandToTrips();
-        if (replaceExistingFromSamePattern) {
+    /**
+     * Automatically expands all patterns into {@code editTrips}, replacing previous trips belonging to
+     * those patterns while keeping manually added trips ({@code patternGroupId.isEmpty()}) intact.
+     */
+    private int autoExpandPatterns(boolean forceAll) {
+        if (editPatterns.isEmpty()) {
+            patternsDirty = false;
+            return 0;
+        }
+        final Set<String> expandedIds = new HashSet<>();
+        for (MutableTrip t : editTrips) {
+            if (!t.patternGroupId.isEmpty()) {
+                expandedIds.add(t.patternGroupId);
+            }
+        }
+        int totalGenerated = 0;
+        boolean changed = false;
+        for (MutablePattern mp : editPatterns) {
+            final DiagramPattern imm = mp.toImmutable();
+            if (!forceAll && !patternsDirty && expandedIds.contains(imm.patternId)) {
+                continue;
+            }
             editTrips.removeIf(t -> imm.patternId.equals(t.patternGroupId));
+            final List<DiagramTrip> generated = imm.expandToTrips();
+            for (DiagramTrip g : generated) {
+                editTrips.add(new MutableTrip(g));
+            }
+            totalGenerated += generated.size();
+            changed = true;
         }
-        for (DiagramTrip g : generated) {
-            editTrips.add(new MutableTrip(g));
+        if (changed) {
+            editTrips.sort(Comparator.comparingInt(t -> t.departureSeconds));
         }
-        editTrips.sort(Comparator.comparingInt(t -> t.departureSeconds));
-        statusIsError = false;
-        statusMessage = Component.translatable("gui.stationdata.diagram.pat.expanded", generated.size(), editTrips.size()).getString();
-        switchTab(TAB_DIAGRAM);
+        patternsDirty = false;
+        return totalGenerated;
     }
 
     private void saveAndSync() {
@@ -775,6 +865,9 @@ public final class DiagramEditorScreen extends Screen {
             statusMessage = Component.translatable("gui.stationdata.diagram.no_line").getString();
             return;
         }
+        // Always auto-expand any edited or unexpanded patterns before saving & syncing to MTR
+        autoExpandPatterns(false);
+
         final List<DiagramTrip> trips = new ArrayList<>(editTrips.size());
         for (MutableTrip mt : editTrips) {
             trips.add(mt.toImmutable());
@@ -1106,13 +1199,37 @@ public final class DiagramEditorScreen extends Screen {
             return;
         }
         final MutablePattern pat = editPatterns.get(selectedPatternIdx);
+        final boolean isSeqMode = DiagramPattern.MODE_SEQUENCE.equals(pat.mode);
+        final int y0 = 50;
+
+        // Top row labels above Start, End, Interval(min)
+        g.drawString(this.font, Component.translatable("gui.stationdata.diagram.pat.start"), patFormX, y0, 0xCCCCCC);
+        g.drawString(this.font, Component.translatable("gui.stationdata.diagram.pat.end"), patFormX + 52, y0, 0xCCCCCC);
+        g.drawString(this.font, Component.translatable("gui.stationdata.diagram.pat.interval"), patFormX + 104, y0, 0xCCCCCC);
+
+        // Live preview count on row 2
         final int previewCount = pat.toImmutable().expandToTrips().size();
         g.drawString(this.font, Component.translatable("gui.stationdata.diagram.pat.preview", previewCount),
-                patFormX, 94, 0x99E6FF);
-        g.drawString(this.font, "+m", patFormX, 106, 0xCCCCCC);
-        g.drawString(this.font, Component.translatable("gui.stationdata.diagram.col.service"), patFormX + 30, 106, 0xCCCCCC);
-        g.drawString(this.font, Component.translatable("gui.stationdata.diagram.col.dir"), patFormX + 92, 106, 0xCCCCCC);
-        g.drawString(this.font, Component.translatable("gui.stationdata.diagram.col.dest"), patFormX + 128, 106, 0xCCCCCC);
+                patFormX + 126, y0 + 39, 0x99E6FF);
+
+        // Complete slot column headers (y0 + 56)
+        final int hy = y0 + 56;
+        int hx = patFormX;
+        g.drawString(this.font, Component.translatable(isSeqMode
+                ? "gui.stationdata.diagram.col.order"
+                : "gui.stationdata.diagram.col.offset"), hx, hy, 0xCCCCCC);
+        hx += 30;
+        g.drawString(this.font, Component.translatable("gui.stationdata.diagram.col.service"), hx, hy, 0xCCCCCC);
+        hx += 60;
+        g.drawString(this.font, Component.translatable("gui.stationdata.diagram.col.dir"), hx, hy, 0xCCCCCC);
+        hx += 36;
+        g.drawString(this.font, Component.translatable("gui.stationdata.diagram.col.dest"), hx, hy, 0xCCCCCC);
+        hx += patDestW + 2;
+        g.drawString(this.font, Component.translatable("gui.stationdata.diagram.col.cars"), hx, hy, 0xCCCCCC);
+        hx += 26;
+        g.drawString(this.font, Component.translatable("gui.stationdata.diagram.col.num"), hx, hy, 0xCCCCCC);
+        hx += 30;
+        g.drawString(this.font, Component.translatable("gui.stationdata.diagram.col.suffix"), hx, hy, 0xCCCCCC);
     }
 
     // ------------------------------------------------------------------

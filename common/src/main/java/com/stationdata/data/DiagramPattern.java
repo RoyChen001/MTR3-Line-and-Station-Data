@@ -72,8 +72,12 @@ public final class DiagramPattern {
         }
     }
 
+    public static final String MODE_OFFSET = "OFFSET";
+    public static final String MODE_SEQUENCE = "SEQUENCE";
+
     public final String patternId;
     public final String name;
+    public final String mode;
     public final int startSeconds;
     public final int endSeconds;
     public final int intervalSeconds;
@@ -85,11 +89,25 @@ public final class DiagramPattern {
                           int endSeconds,
                           int intervalSeconds,
                           List<PatternSlot> slots) {
+        this(patternId, name, MODE_OFFSET, startSeconds, endSeconds, intervalSeconds, slots);
+    }
+
+    public DiagramPattern(String patternId,
+                          String name,
+                          String mode,
+                          int startSeconds,
+                          int endSeconds,
+                          int intervalSeconds,
+                          List<PatternSlot> slots) {
         final String pid = patternId == null ? "" : patternId.trim();
         this.patternId = pid.isEmpty() ? newPatternId() : pid;
-        this.name = name == null ? "" : name.trim();
         this.startSeconds = DiagramTrip.normalizeSeconds(startSeconds);
         this.endSeconds = DiagramTrip.normalizeSeconds(endSeconds);
+        final String rangeName = DiagramTrip.formatTimeHHMM(this.startSeconds)
+                + "-" + DiagramTrip.formatTimeHHMM(this.endSeconds);
+        this.name = (name == null || name.isBlank()) ? rangeName : name.trim();
+        this.mode = MODE_SEQUENCE.equalsIgnoreCase(mode == null ? "" : mode.trim())
+                ? MODE_SEQUENCE : MODE_OFFSET;
         this.intervalSeconds = Math.max(60, intervalSeconds);
 
         final List<PatternSlot> copy = new ArrayList<>();
@@ -99,6 +117,10 @@ public final class DiagramPattern {
             }
         }
         this.slots = Collections.unmodifiableList(copy);
+    }
+
+    public String displayRangeName() {
+        return DiagramTrip.formatTimeHHMM(startSeconds) + "-" + DiagramTrip.formatTimeHHMM(endSeconds);
     }
 
     public static String newPatternId() {
@@ -115,6 +137,30 @@ public final class DiagramPattern {
         }
         final int effectiveEnd = endSeconds >= startSeconds ? endSeconds : startSeconds;
         final List<DiagramTrip> out = new ArrayList<>();
+
+        if (MODE_SEQUENCE.equals(mode)) {
+            int idx = 0;
+            for (int dep = startSeconds; dep <= effectiveEnd && dep < DiagramTrip.SECONDS_PER_DAY && out.size() < 2000; dep += intervalSeconds) {
+                final PatternSlot slot = slots.get(idx % slots.size());
+                final int cycleIdx = idx / slots.size();
+                final String trainNo = formatTrainNumber(slot, cycleIdx);
+                out.add(new DiagramTrip(
+                        DiagramTrip.newTripId(),
+                        trainNo,
+                        slot.serviceId,
+                        slot.isUp,
+                        slot.carCount,
+                        slot.originStationId,
+                        slot.destinationStationId,
+                        dep,
+                        slot.customDestination,
+                        patternId
+                ));
+                idx++;
+            }
+            return out;
+        }
+
         int cycleIdx = 0;
         for (int base = startSeconds; base <= effectiveEnd && out.size() < 2000; base += intervalSeconds) {
             for (PatternSlot slot : slots) {
@@ -164,11 +210,12 @@ public final class DiagramPattern {
                 && intervalSeconds == that.intervalSeconds
                 && patternId.equals(that.patternId)
                 && name.equals(that.name)
+                && mode.equals(that.mode)
                 && slots.equals(that.slots);
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(patternId, name, startSeconds, endSeconds, intervalSeconds, slots);
+        return Objects.hash(patternId, name, mode, startSeconds, endSeconds, intervalSeconds, slots);
     }
 }

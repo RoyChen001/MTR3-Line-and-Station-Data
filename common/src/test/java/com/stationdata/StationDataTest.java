@@ -314,6 +314,21 @@ class StationDataTest {
         assertEquals("702K", expanded.get(1).trainNumber);
         assertEquals(300L, expanded.get(1).destinationStationId);
 
+        // 1b. Fixed-sequence cycle mode (MODE_SEQUENCE: 09:00..09:20 every 5 min cycling slotExp -> slotLoc)
+        final DiagramPattern seqPat = new DiagramPattern(
+                "pat_seq", "", DiagramPattern.MODE_SEQUENCE, 9 * 3600, 9 * 3600 + 20 * 60, 5 * 60,
+                List.of(slotExp, slotLoc)
+        );
+        assertEquals("09:00-09:20", seqPat.displayRangeName());
+        final List<DiagramTrip> seqTrips = seqPat.expandToTrips();
+        // 09:00 (exp), 09:05 (loc), 09:10 (exp), 09:15 (loc), 09:20 (exp) = 5 trips
+        assertEquals(5, seqTrips.size());
+        assertEquals("svc_exp", seqTrips.get(0).serviceId);
+        assertEquals("svc_loc", seqTrips.get(1).serviceId);
+        assertEquals(300L, seqTrips.get(1).destinationStationId);
+        assertEquals("svc_exp", seqTrips.get(2).serviceId);
+        assertEquals("703M", seqTrips.get(2).trainNumber);
+
         // 2. Partial origin..destination platform resolution
         final List<LineStop> stops = List.of(
                 new LineStop(100L, 1001L, 1002L),

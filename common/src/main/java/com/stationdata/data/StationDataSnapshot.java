@@ -616,6 +616,7 @@ public final class StationDataSnapshot {
             final JsonObject po = new JsonObject();
             po.addProperty("patternId", p.patternId);
             po.addProperty("name", p.name);
+            po.addProperty("mode", p.mode);
             po.addProperty("startSeconds", p.startSeconds);
             po.addProperty("endSeconds", p.endSeconds);
             po.addProperty("intervalSeconds", p.intervalSeconds);
@@ -708,6 +709,7 @@ public final class StationDataSnapshot {
                 patterns.add(new DiagramPattern(
                         optString(po, "patternId"),
                         optString(po, "name"),
+                        optString(po, "mode"),
                         optInt(po, "startSeconds", 6 * 3600),
                         optInt(po, "endSeconds", 9 * 3600),
                         optInt(po, "intervalSeconds", 600),
