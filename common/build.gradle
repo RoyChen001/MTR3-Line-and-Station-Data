@@ -13,3 +13,16 @@ dependencies {
 architectury {
     common("fabric", "forge")
 }
+
+processResources {
+    from(rootProject.file("LICENSE")) {
+        into "META-INF"
+        rename { "LICENSE-stationdata" }
+    }
+    from(rootProject.file("LICENSE-GPL-3.0-or-later")) {
+        into "META-INF"
+    }
+    from(rootProject.file("LICENSE-MITNC-1.1")) {
+        into "META-INF"
+    }
+}
