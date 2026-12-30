@@ -422,8 +422,8 @@ public final class StationMtrBridge {
 
             for (LineService svc : line.services) {
                 final List<Boolean> directions = resolveDirections(svc.directionMode);
-                final List<Integer> carList = svc.carCounts.isEmpty() ? List.of(0) : svc.carCounts;
                 final Set<Long> allowedStations = new HashSet<>(svc.stopStationIds);
+                final List<Integer> carList = resolveEffectiveCarCounts(line.stops, allowedStations, svc.carCounts);
                 final Map<String, Long> nextSlotMap = new java.util.LinkedHashMap<>(svc.mtrRouteIds);
 
                 final String baseCombinedName = !svc.routeNameOverride.isEmpty()
@@ -496,6 +496,31 @@ public final class StationMtrBridge {
         } finally {
             exitSuppressHook();
         }
+    }
+
+    private static List<Integer> resolveEffectiveCarCounts(List<LineStop> stops,
+                                                         Set<Long> allowedStations,
+                                                         List<Integer> explicitCars) {
+        if (explicitCars != null && !explicitCars.isEmpty()) {
+            return explicitCars;
+        }
+        final java.util.Set<Integer> detected = new java.util.TreeSet<>();
+        if (stops != null) {
+            for (LineStop stop : stops) {
+                if (stop == null) continue;
+                if (allowedStations != null && !allowedStations.isEmpty()
+                        && stop.stationId != 0L && !allowedStations.contains(stop.stationId)) {
+                    continue;
+                }
+                for (Integer c : stop.downByCars.keySet()) {
+                    if (c != null && c > 0) detected.add(c);
+                }
+                for (Integer c : stop.upByCars.keySet()) {
+                    if (c != null && c > 0) detected.add(c);
+                }
+            }
+        }
+        return detected.isEmpty() ? List.of(0) : new ArrayList<>(detected);
     }
 
     private static List<Boolean> resolveDirections(String directionMode) {

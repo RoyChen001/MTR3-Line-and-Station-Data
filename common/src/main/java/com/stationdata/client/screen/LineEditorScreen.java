@@ -189,7 +189,7 @@ public final class LineEditorScreen extends Screen {
             return new LineService(
                     id,
                     new LocalizedNames(nameJa, nameEn, nameZh, nameKo, ""),
-                    routeNameOverride,
+                    "",
                     color,
                     directionMode,
                     parseCarCounts(carCountsText),
@@ -959,29 +959,23 @@ public final class LineEditorScreen extends Screen {
         addBox(formX + labelW, y0 + 22, fieldW, svc.nameZh, s -> svc.nameZh = s);
         addBox(formX + halfW + colGap + labelW, y0 + 22, fieldW, svc.nameKo, s -> svc.nameKo = s);
 
-        // Color + Route name override
+        // Color + Car counts (auto-matched from stops; defaults to 0 when none configured)
         addBox(formX + labelW, y0 + 44, Math.max(30, fieldW - 20), svc.color, s -> svc.color = s);
-        addBox(formX + halfW + colGap + labelW, y0 + 44, fieldW, svc.routeNameOverride, s -> svc.routeNameOverride = s);
+        final EditBox carsBox = addBox(formX + halfW + colGap + labelW, y0 + 44, fieldW, svc.carCountsText, s -> svc.carCountsText = s);
+        final List<Integer> autoCars = detectConfiguredCarCounts(editStops, svc.stopStationIds);
+        carsBox.setHint(Component.literal(autoCars.isEmpty() ? "0" : formatCarCounts(autoCars)));
 
-        // Direction mode + Car counts + RouteType
+        // Direction mode + RouteType
         final int row3Y = y0 + 66;
-        final int dirW = 54;
-        final int typeW = 66;
-        final int carLabelW = 28;
-        final int carBoxW = Math.max(36, formW - dirW - typeW - carLabelW - 10);
-
         addRenderableWidget(Button.builder(Component.literal(directionLabel(svc.directionMode)), b -> {
             svc.directionMode = nextDirectionMode(svc.directionMode);
             b.setMessage(Component.literal(directionLabel(svc.directionMode)));
-        }).bounds(formX, row3Y, dirW, 18).build());
-
-        final EditBox carsBox = addBox(formX + dirW + 4 + carLabelW, row3Y, carBoxW, svc.carCountsText, s -> svc.carCountsText = s);
-        carsBox.setHint(Component.literal("6,8,10"));
+        }).bounds(formX, row3Y, halfW, 18).build());
 
         addRenderableWidget(Button.builder(Component.literal(svc.routeType), b -> {
             svc.routeType = nextRouteType(svc.routeType);
             b.setMessage(Component.literal(svc.routeType));
-        }).bounds(formX + formW - typeW, row3Y, typeW, 18).build());
+        }).bounds(formX + halfW + colGap, row3Y, halfW, 18).build());
 
         // MTR toggles row
         final int togY = y0 + 88;
@@ -1160,6 +1154,28 @@ public final class LineEditorScreen extends Screen {
         }
     }
 
+    private static List<Integer> detectConfiguredCarCounts(List<MutableStop> stops, Set<Long> allowedStations) {
+        final Set<Integer> detected = new java.util.TreeSet<>();
+        if (stops != null) {
+            for (MutableStop stop : stops) {
+                if (stop == null) continue;
+                if (allowedStations != null && !allowedStations.isEmpty()
+                        && stop.stationId != 0L && !allowedStations.contains(stop.stationId)) {
+                    continue;
+                }
+                for (MutableCarOverride ov : stop.downByCars) {
+                    final int c = parsePositiveInt(ov.carCountText);
+                    if (c > 0 && ov.platformId != 0L) detected.add(c);
+                }
+                for (MutableCarOverride ov : stop.upByCars) {
+                    final int c = parsePositiveInt(ov.carCountText);
+                    if (c > 0 && ov.platformId != 0L) detected.add(c);
+                }
+            }
+        }
+        return new ArrayList<>(detected);
+    }
+
     private static List<Integer> parseCarCounts(String raw) {
         if (raw == null || raw.isBlank()) return Collections.emptyList();
         final List<Integer> out = new ArrayList<>();
@@ -1331,8 +1347,7 @@ public final class LineEditorScreen extends Screen {
                 g.drawString(this.font, Component.translatable("gui.stationdata.label.zh_short"), cachedSvcFormX, contentTop + 27, 0xDDDDDD);
                 g.drawString(this.font, Component.translatable("gui.stationdata.label.ko_short"), cachedSvcFormX + halfW + colGap, contentTop + 27, 0xDDDDDD);
                 g.drawString(this.font, Component.translatable("gui.stationdata.label.service_color"), cachedSvcFormX, contentTop + 49, 0xDDDDDD);
-                g.drawString(this.font, Component.translatable("gui.stationdata.label.route_override"), cachedSvcFormX + halfW + colGap, contentTop + 49, 0xDDDDDD);
-                g.drawString(this.font, Component.translatable("gui.stationdata.label.cars"), cachedSvcFormX + 58, contentTop + 71, 0xDDDDDD);
+                g.drawString(this.font, Component.translatable("gui.stationdata.label.cars"), cachedSvcFormX + halfW + colGap, contentTop + 49, 0xDDDDDD);
 
                 final int fallbackColor = parseHexColor(valRingColor, 0x4488CC);
                 final int svcColor = 0xFF000000 | parseHexColor(svc.color, fallbackColor);
