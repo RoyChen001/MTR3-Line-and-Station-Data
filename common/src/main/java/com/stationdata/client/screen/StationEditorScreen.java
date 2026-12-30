@@ -10,6 +10,7 @@ import com.stationdata.data.StationArea;
 import com.stationdata.data.StationDataSnapshot;
 import com.stationdata.data.StationNumbering;
 import com.stationdata.data.StationRecord;
+import mtr.client.ClientData;
 import mtr.data.AreaBase;
 import mtr.data.Station;
 import mtr.screen.DashboardScreen;
@@ -39,9 +40,9 @@ import java.util.Set;
  */
 public final class StationEditorScreen extends Screen {
 
-    private static final int TAB_BASIC = 0;
-    private static final int TAB_NUMBERINGS = 1;
-    private static final int TAB_AREAS = 2;
+    public static final int TAB_BASIC = 0;
+    public static final int TAB_NUMBERINGS = 1;
+    public static final int TAB_AREAS = 2;
     private static final String SHAPE_CIRCLE = "circle";
     private static final String SHAPE_SQUARE = "square";
 
@@ -104,16 +105,21 @@ public final class StationEditorScreen extends Screen {
     private List<LineRecord> availableLines = new ArrayList<>();
 
     public StationEditorScreen(Station station, DashboardScreen dashboardScreen) {
-        this(station, dashboardScreen, false);
+        this(station, dashboardScreen, false, TAB_BASIC);
     }
 
     public StationEditorScreen(Station station, DashboardScreen dashboardScreen, boolean isNewStation) {
+        this(station, dashboardScreen, isNewStation, TAB_BASIC);
+    }
+
+    public StationEditorScreen(Station station, DashboardScreen dashboardScreen, boolean isNewStation, int initialTab) {
         super(Component.translatable(isNewStation
                 ? "gui.stationdata.editor.title_new"
                 : "gui.stationdata.editor.title"));
         this.station = station;
         this.dashboardScreen = dashboardScreen;
         this.isNewStation = isNewStation;
+        this.activeTab = (initialTab >= TAB_BASIC && initialTab <= TAB_AREAS) ? initialTab : TAB_BASIC;
 
         final StationDataSnapshot snap = StationDataRuntime.readSnapshot();
         this.availableLines = new ArrayList<>(snap.lines.values());
@@ -147,6 +153,12 @@ public final class StationEditorScreen extends Screen {
             editAreas.add(new MutableArea(
                     station.corner1.getA(), StationArea.DEFAULT_MIN_Y, station.corner1.getB(),
                     station.corner2.getA(), StationArea.DEFAULT_MAX_Y, station.corner2.getB()));
+        }
+        if (editAreas.isEmpty() && isNewStation) {
+            final int px = currentPlayerX();
+            final int py = currentPlayerY();
+            final int pz = currentPlayerZ();
+            editAreas.add(new MutableArea(px, py, pz, px, py, pz));
         }
     }
 
@@ -594,6 +606,13 @@ public final class StationEditorScreen extends Screen {
             }
         }
 
+        if (isNewStation && areaList.isEmpty()) {
+            final int px = currentPlayerX();
+            final int py = currentPlayerY();
+            final int pz = currentPlayerZ();
+            areaList.add(new StationArea(px, py, pz, px, py, pz));
+        }
+
         final List<Long> connected = new ArrayList<>(editConnectedIds);
         final int parsedColor = parseHexColor(valColorHex, station.color);
         int parsedZone = station.zone;
@@ -611,18 +630,20 @@ public final class StationEditorScreen extends Screen {
                 numList
         );
 
-        if (!isNewStation) {
-            final String mtrBilingual = names.toMtrBilingual();
-            if (!mtrBilingual.isEmpty()) {
-                station.name = mtrBilingual;
-            }
-            station.color = parsedColor;
-            station.zone = parsedZone;
-            final StationArea bounds = record.enclosingBounds();
-            if (bounds != null) {
-                station.corner1 = new Tuple<>(bounds.minX, bounds.minZ);
-                station.corner2 = new Tuple<>(bounds.maxX, bounds.maxZ);
-            }
+        final String mtrBilingual = names.toMtrBilingual();
+        if (!mtrBilingual.isEmpty()) {
+            station.name = mtrBilingual;
+        }
+        station.color = parsedColor;
+        station.zone = parsedZone;
+        final StationArea bounds = record.enclosingBounds();
+        if (bounds != null) {
+            station.corner1 = new Tuple<>(bounds.minX, bounds.minZ);
+            station.corner2 = new Tuple<>(bounds.maxX, bounds.maxZ);
+        }
+        if (isNewStation && ClientData.DATA_CACHE.stationIdMap.get(station.id) == null) {
+            ClientData.STATIONS.add(station);
+            ClientData.DATA_CACHE.sync();
         }
 
         StationDataNetwork.sendSaveStationC2S(record, parsedColor, parsedZone, isNewStation);

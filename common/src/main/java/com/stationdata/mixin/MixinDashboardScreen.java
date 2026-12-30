@@ -63,9 +63,10 @@ public abstract class MixinDashboardScreen extends Screen {
 
     @Inject(method = "startEditingArea", at = @At("HEAD"), cancellable = true, remap = false)
     private void stationdata$onStartEditingArea(AreaBase editingArea, boolean isNew, CallbackInfo ci) {
-        if (isNew && editingArea instanceof Station station) {
+        if (editingArea instanceof Station station) {
             ci.cancel();
-            Minecraft.getInstance().setScreen(new StationEditorScreen(station, (DashboardScreen) (Object) this, true));
+            final int initialTab = isNew ? StationEditorScreen.TAB_BASIC : StationEditorScreen.TAB_AREAS;
+            Minecraft.getInstance().setScreen(new StationEditorScreen(station, (DashboardScreen) (Object) this, isNew, initialTab));
         }
     }
 
