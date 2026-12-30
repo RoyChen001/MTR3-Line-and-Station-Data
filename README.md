@@ -1,7 +1,6 @@
 # MTR3-Line-and-Station-Data
 
-[![License: GPL-3.0-or-later](https://img.shields.io/badge/License-GPL--3.0--or--later-blue.svg)](LICENSE-GPL-3.0-or-later)
-[![License: MITNC-1.1](https://img.shields.io/badge/License-MITNC--1.1-red.svg)](LICENSE-MITNC-1.1)
+[![License: GPL-3.0-or-later](https://img.shields.io/badge/License-GPL--3.0--or--later-blue.svg)](LICENSE)
 
 面向 **MTR 3.x（MC 1.20 / 1.20.1，Forge + Fabric 双端合并）** 的结构化车站与线路数据核心模组。
 
@@ -53,6 +52,4 @@
 本项目在开发、问题排查、代码修改及文档编写过程中使用了 AI 辅助工具（AI-Assisted Development）。
 
 ## 许可证
-本项目采用 **混合多协议**，详见总说明 [LICENSE](LICENSE)：
-- **与 YMTR 有关部分**（引用或 Mixin `mtr.*` 的类与配置）：采用 **[GNU GPL v3.0 or later (`GPL-3.0-or-later`)](LICENSE-GPL-3.0-or-later)**。
-- **其余独立部分**（`api/`、`data/`、指令、测试、多语言资源、文档等）：采用 **[MIT + No Capture License (`LicenseRef-MITNC-1.1`)](LICENSE-MITNC-1.1)**。
+本项目采用 **[GNU General Public License v3.0 or later (`GPL-3.0-or-later`)](LICENSE)** 开源协议，详见 [LICENSE](LICENSE)。

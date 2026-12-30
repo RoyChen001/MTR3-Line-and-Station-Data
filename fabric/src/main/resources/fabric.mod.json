@@ -7,10 +7,7 @@
   "authors": [
     "RoyChen"
   ],
-  "license": [
-    "GPL-3.0-or-later",
-    "LicenseRef-MITNC-1.1"
-  ],
+  "license": "GPL-3.0-or-later",
   "environment": "*",
   "entrypoints": {
     "main": [
