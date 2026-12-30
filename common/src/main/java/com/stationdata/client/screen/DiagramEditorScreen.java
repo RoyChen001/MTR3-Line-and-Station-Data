@@ -747,26 +747,33 @@ public final class DiagramEditorScreen extends Screen {
         });
         endBox.setHint(Component.literal("09:00"));
 
-        final EditBox intBox = addBox(patFormX + 104, r1Y, 42, pat.intervalText, s -> {
-            pat.intervalText = s;
-            patternsDirty = true;
-        });
-        intBox.setHint(Component.literal("20:00"));
+        final int modeX;
+        if (!isSeqMode) {
+            final EditBox intBox = addBox(patFormX + 104, r1Y, 42, pat.intervalText, s -> {
+                pat.intervalText = s;
+                patternsDirty = true;
+            });
+            intBox.setHint(Component.literal("20:00"));
+            modeX = patFormX + 152;
+        } else {
+            modeX = patFormX + 104;
+        }
 
-        final int modeW = Math.max(76, patFormW - 152);
+        final int modeW = Math.max(76, patFormW - (modeX - patFormX));
         addRenderableWidget(Button.builder(Component.translatable(isSeqMode
                 ? "gui.stationdata.diagram.pat.mode_sequence"
                 : "gui.stationdata.diagram.pat.mode_offset"), b -> {
             pat.mode = isSeqMode ? DiagramPattern.MODE_OFFSET : DiagramPattern.MODE_SEQUENCE;
             patternsDirty = true;
             init();
-        }).bounds(patFormX + 152, r1Y, modeW, 18).build());
+        }).bounds(modeX, r1Y, modeW, 18).build());
 
         // Row 2: Add Slot + Expand All + Delete Pattern
         final int row2Y = y0 + 34;
         addRenderableWidget(Button.builder(Component.translatable("gui.stationdata.diagram.pat.add_slot"), b -> {
             final String defSvc = line.services.isEmpty() ? "" : line.services.get(0).id;
-            pat.slots.add(new MutableSlot(defSvc, pat.isUp, pat.slots.size() * 300));
+            final int defaultOff = isSeqMode ? 300 : (pat.slots.size() * 300);
+            pat.slots.add(new MutableSlot(defSvc, pat.isUp, defaultOff));
             patternsDirty = true;
             init();
         }).bounds(patFormX, row2Y, 52, 18).build());
@@ -801,17 +808,11 @@ public final class DiagramEditorScreen extends Screen {
             final int sIdx = i;
             final MutableSlot slot = pat.slots.get(sIdx);
             int sx = patFormX;
-            if (isSeqMode) {
-                final Button ordBtn = addRenderableWidget(Button.builder(Component.literal("#" + (sIdx + 1)), b -> {
-                }).bounds(sx, sy, 38, 18).build());
-                ordBtn.active = false;
-            } else {
-                final EditBox offBox = addBox(sx, sy, 38, slot.offsetText, s -> {
-                    slot.offsetText = s;
-                    patternsDirty = true;
-                });
-                offBox.setHint(Component.literal("0:00"));
-            }
+            final EditBox offBox = addBox(sx, sy, 38, slot.offsetText, s -> {
+                slot.offsetText = s;
+                patternsDirty = true;
+            });
+            offBox.setHint(Component.literal(isSeqMode ? "5:00" : "0:00"));
             sx += 40;
 
             final String svcName = serviceDisplayName(line, slot.serviceId);
@@ -1270,10 +1271,12 @@ public final class DiagramEditorScreen extends Screen {
         final boolean isSeqMode = DiagramPattern.MODE_SEQUENCE.equals(pat.mode);
         final int y0 = 50;
 
-        // Top row labels above Start, End, Interval(M:SS)
+        // Top row labels above Start (HH:MM), End (HH:MM), and optional Interval (M:SS)
         g.drawString(this.font, Component.translatable("gui.stationdata.diagram.pat.start"), patFormX, y0, 0xCCCCCC);
         g.drawString(this.font, Component.translatable("gui.stationdata.diagram.pat.end"), patFormX + 52, y0, 0xCCCCCC);
-        g.drawString(this.font, Component.translatable("gui.stationdata.diagram.pat.interval"), patFormX + 104, y0, 0xCCCCCC);
+        if (!isSeqMode) {
+            g.drawString(this.font, Component.translatable("gui.stationdata.diagram.pat.interval"), patFormX + 104, y0, 0xCCCCCC);
+        }
 
         // Live preview count on row 2
         final int previewCount = pat.toImmutable().expandToTrips().size();
@@ -1283,9 +1286,7 @@ public final class DiagramEditorScreen extends Screen {
         // Complete slot column headers (y0 + 56)
         final int hy = y0 + 56;
         int hx = patFormX;
-        g.drawString(this.font, Component.translatable(isSeqMode
-                ? "gui.stationdata.diagram.col.order"
-                : "gui.stationdata.diagram.col.offset"), hx, hy, 0xCCCCCC);
+        g.drawString(this.font, Component.translatable("gui.stationdata.diagram.col.offset"), hx, hy, 0xCCCCCC);
         hx += 40;
         g.drawString(this.font, Component.translatable("gui.stationdata.diagram.col.service"), hx, hy, 0xCCCCCC);
         hx += 62;

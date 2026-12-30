@@ -190,10 +190,20 @@ public final class DiagramPattern {
         final List<DiagramTrip> out = new ArrayList<>();
 
         if (MODE_SEQUENCE.equals(mode)) {
+            int dep = startSeconds;
             int idx = 0;
-            for (int dep = startSeconds; dep <= effectiveEnd && dep < DiagramTrip.SECONDS_PER_DAY && out.size() < 2000; dep += intervalSeconds) {
+            while (dep <= effectiveEnd && dep < DiagramTrip.SECONDS_PER_DAY && out.size() < 2000) {
                 final PatternSlot slot = slots.get(idx % slots.size());
                 final int cycleIdx = idx / slots.size();
+                if (idx > 0) {
+                    final int step = slot.offsetSeconds > 0
+                            ? slot.offsetSeconds
+                            : (intervalSeconds > 0 ? intervalSeconds : 60);
+                    dep += step;
+                    if (dep > effectiveEnd || dep >= DiagramTrip.SECONDS_PER_DAY) {
+                        break;
+                    }
+                }
                 final String trainNo = formatTrainNumber(slot, cycleIdx);
                 out.add(new DiagramTrip(
                         DiagramTrip.newTripId(),

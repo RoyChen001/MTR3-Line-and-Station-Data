@@ -320,15 +320,24 @@ class StationDataTest {
         assertEquals("3:30", DiagramPattern.formatOffsetMSS(210));
         assertEquals("20:00", DiagramPattern.formatOffsetMSS(1200));
 
-        // 1c. Fixed-sequence cycle mode (MODE_SEQUENCE: 09:00..09:20 every 5 min cycling slotExp -> slotLoc)
+        // 1c. Fixed-sequence cycle mode (MODE_SEQUENCE: per-slot M:SS offsets without cycle box)
+        final DiagramPattern.PatternSlot seqExp = new DiagramPattern.PatternSlot(
+                6 * 60, "svc_exp", false, 10, 0L, 0L, "", "M", 701, 2
+        );
+        final DiagramPattern.PatternSlot seqLoc = new DiagramPattern.PatternSlot(
+                4 * 60, "svc_loc", false, 8, 0L, 300L, "", "K", 702, 2
+        );
         final DiagramPattern seqPat = new DiagramPattern(
-                "pat_seq", "", DiagramPattern.MODE_SEQUENCE, 9 * 3600, 9 * 3600 + 20 * 60, 5 * 60,
-                List.of(slotExp, slotLoc)
+                "pat_seq", "", DiagramPattern.MODE_SEQUENCE, false, 9 * 3600, 9 * 3600 + 20 * 60, 5 * 60,
+                List.of(seqExp, seqLoc)
         );
         assertEquals("09:00-09:20", seqPat.displayRangeName());
         final List<DiagramTrip> seqTrips = seqPat.expandToTrips();
-        // 09:00 (exp), 09:05 (loc), 09:10 (exp), 09:15 (loc), 09:20 (exp) = 5 trips
+        // 09:00 (exp), 09:04 (loc), 09:10 (exp), 09:14 (loc), 09:20 (exp) = 5 trips
         assertEquals(5, seqTrips.size());
+        assertEquals(9 * 3600, seqTrips.get(0).departureSeconds);
+        assertEquals(9 * 3600 + 240, seqTrips.get(1).departureSeconds);
+        assertEquals(9 * 3600 + 600, seqTrips.get(2).departureSeconds);
         assertEquals("svc_exp", seqTrips.get(0).serviceId);
         assertEquals("svc_loc", seqTrips.get(1).serviceId);
         assertEquals(300L, seqTrips.get(1).destinationStationId);
