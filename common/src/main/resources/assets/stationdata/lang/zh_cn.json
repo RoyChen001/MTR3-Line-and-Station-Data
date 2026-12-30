@@ -179,5 +179,6 @@
   "gui.stationdata.diagram.turnaround_circular": "环线(无需折返)",
   "gui.stationdata.diagram.pat.mirror_to_up": "复制至上行",
   "gui.stationdata.diagram.pat.mirror_to_down": "复制至下行",
-  "gui.stationdata.diagram.pat.mirrored": "已复制到对向（起终点已反转、车次±1）"
+  "gui.stationdata.diagram.pat.mirrored": "已复制到对向（起终点已反转、车次±1）",
+  "gui.stationdata.diagram.pat.mirrored_offset": "已复制到对向（自动偏移 +%s，含 3:00 折返）"
 }

@@ -179,5 +179,6 @@
   "gui.stationdata.diagram.turnaround_circular": "環状線",
   "gui.stationdata.diagram.pat.mirror_to_up": "上りへ複製",
   "gui.stationdata.diagram.pat.mirror_to_down": "下りへ複製",
-  "gui.stationdata.diagram.pat.mirrored": "反対方向へ複製しました（起終点反転・列番±1）"
+  "gui.stationdata.diagram.pat.mirrored": "反対方向へ複製しました（起終点反転・列番±1）",
+  "gui.stationdata.diagram.pat.mirrored_offset": "反対方向へ複製（自動オフセット +%s・折返3:00込）"
 }

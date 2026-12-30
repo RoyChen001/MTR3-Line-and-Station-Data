@@ -1472,13 +1472,28 @@ public final class DiagramEditorScreen extends Screen {
         return out;
     }
 
+    private static final int DEFAULT_TURNAROUND_SECONDS = 180;
+
     private void mirrorPatternToOpposite(MutablePattern src) {
+        final LineRecord line = currentLine();
         final boolean targetIsUp = !src.isUp;
-        final MutablePattern copy = new MutablePattern(src.toImmutable());
+        final DiagramPattern srcImm = src.toImmutable();
+        final MutablePattern copy = new MutablePattern(srcImm);
         copy.patternId = DiagramPattern.newPatternId();
         copy.isUp = targetIsUp;
         copy.slots.clear();
-        for (MutableSlot s : src.slots) {
+
+        final boolean isSeqMode = DiagramPattern.MODE_SEQUENCE.equals(srcImm.mode);
+        int firstShiftSec = 0;
+
+        for (int i = 0; i < src.slots.size(); i++) {
+            final MutableSlot s = src.slots.get(i);
+            final DiagramPattern.PatternSlot sImm = s.toImmutable(src.isUp);
+            final int shiftSec = estimateTurnaroundShiftSeconds(line, src.isUp, sImm);
+            if (i == 0) {
+                firstShiftSec = shiftSec;
+            }
+
             final MutableSlot ms = new MutableSlot(s.toImmutable(targetIsUp));
             ms.isUp = targetIsUp;
             ms.originStationId = s.destinationStationId;
@@ -1487,16 +1502,45 @@ public final class DiagramEditorScreen extends Screen {
             if (num > 0) {
                 ms.startNumText = String.valueOf(targetIsUp ? num + 1 : Math.max(1, num - 1));
             }
+            if (!isSeqMode && srcImm.intervalSeconds > 0) {
+                final int nextOffset = (sImm.offsetSeconds + shiftSec) % srcImm.intervalSeconds;
+                ms.offsetText = DiagramPattern.formatOffsetMSS(nextOffset);
+            }
             copy.slots.add(ms);
         }
+
+        if (isSeqMode && firstShiftSec > 0) {
+            copy.startTimeText = DiagramTrip.formatTimeHHMM(DiagramTrip.normalizeSeconds(srcImm.startSeconds + firstShiftSec));
+            copy.endTimeText = DiagramTrip.formatTimeHHMM(DiagramTrip.normalizeSeconds(srcImm.endSeconds + firstShiftSec));
+        }
+
         editPatterns.add(copy);
         activeIsUp = targetIsUp;
         selectedPatternId = copy.patternId;
         patternSlotPage = 0;
         patternsDirty = true;
         statusIsError = false;
-        statusMessage = Component.translatable("gui.stationdata.diagram.pat.mirrored").getString();
+        statusMessage = firstShiftSec > 0
+                ? Component.translatable("gui.stationdata.diagram.pat.mirrored_offset",
+                DiagramPattern.formatOffsetMSS(firstShiftSec)).getString()
+                : Component.translatable("gui.stationdata.diagram.pat.mirrored").getString();
         init();
+    }
+
+    private int estimateTurnaroundShiftSeconds(LineRecord line, boolean srcIsUp, DiagramPattern.PatternSlot slot) {
+        if (line == null || line.stops.isEmpty()) {
+            return 0;
+        }
+        final MutableTrip temp = new MutableTrip(slot.serviceId, srcIsUp, 0);
+        temp.carCount = slot.carCount;
+        temp.originStationId = slot.originStationId;
+        temp.destinationStationId = slot.destinationStationId;
+        final List<PlottedPoint> pts = computeTripPoints(line, temp);
+        if (pts.isEmpty()) {
+            return 0;
+        }
+        final int travelSec = Math.max(0, pts.get(pts.size() - 1).timeSec);
+        return travelSec + DEFAULT_TURNAROUND_SECONDS;
     }
 
     private String turnaroundLabel(MutableTrip sel) {

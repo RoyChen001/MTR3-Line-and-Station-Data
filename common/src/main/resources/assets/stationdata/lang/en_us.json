@@ -179,5 +179,6 @@
   "gui.stationdata.diagram.turnaround_circular": "Loop (No Turn)",
   "gui.stationdata.diagram.pat.mirror_to_up": "Copy to Up",
   "gui.stationdata.diagram.pat.mirror_to_down": "Copy to Down",
-  "gui.stationdata.diagram.pat.mirrored": "Mirrored to opposite table (endpoints swapped, No.±1)"
+  "gui.stationdata.diagram.pat.mirrored": "Mirrored to opposite table (endpoints swapped, No.±1)",
+  "gui.stationdata.diagram.pat.mirrored_offset": "Mirrored (auto offset +%s, incl. 3:00 turnaround)"
 }
