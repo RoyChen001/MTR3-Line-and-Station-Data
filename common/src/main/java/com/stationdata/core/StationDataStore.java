@@ -146,11 +146,10 @@ public final class StationDataStore {
                 final StationRecord created = new StationRecord(
                         live.id,
                         dim,
-                        live.name,
                         parsedNames,
-                        "",
+                        Collections.emptyList(),
                         initAreas,
-                        Collections.emptyMap()
+                        Collections.emptyList()
                 );
                 stations.put(live.id, created);
                 added++;
@@ -160,38 +159,38 @@ public final class StationDataStore {
 
                 // Record dimension if previously unknown
                 if (next.dimension.isEmpty() && !dim.isEmpty()) {
-                    next = next.withDimensionAndMtrName(dim, next.mtrName);
+                    next = next.withDimension(dim);
                     recordChanged = true;
                 }
 
-                // External rename detection: MTR name changed away from both our last seen _mtrName
-                // and our canonical ja|en projection. Update ja/en only, preserving zh/ko/ruby/numberings.
+                // External rename detection: if MTR name differs from our canonical bilingual projection,
+                // update ja/en while preserving user-filled zh/ko/ruby/numberings/connectedStationIds.
                 final String expectedMtr = next.names.toMtrBilingual();
-                if (!live.name.isEmpty()
-                        && !live.name.equals(next.mtrName)
-                        && !live.name.equals(expectedMtr)) {
+                if (!live.name.isEmpty() && !live.name.equals(expectedMtr)) {
                     final LocalizedNames parsed = LocalizedNames.parseFromMtr(live.name);
                     final LocalizedNames merged = next.names.withMtrJaEn(
                             parsed.ja.isEmpty() ? next.names.ja : parsed.ja,
                             parsed.en.isEmpty() ? next.names.en : parsed.en
                     );
-                    next = next.withNamesAndMtrName(merged, live.name);
-                    recordChanged = true;
-                } else if (!live.name.equals(next.mtrName)) {
-                    next = next.withDimensionAndMtrName(next.dimension, live.name);
-                    recordChanged = true;
+                    if (!merged.equals(next.names)) {
+                        next = next.withNames(merged);
+                        recordChanged = true;
+                    }
                 }
 
                 // External corner drag on MTR dashboard:
                 // - If station has 0 areas, adopt MTR's corners.
-                // - If station has exactly 1 area and MTR corners differ, sync it.
+                // - If station has exactly 1 area and MTR XZ corners differ, update XZ while preserving Y range.
                 // - If station has 2+ composite areas (L/T-shaped), keep composite areas intact.
                 if (live.mtrRect != null) {
                     if (next.areas.isEmpty()) {
                         next = next.withAreas(List.of(live.mtrRect));
                         recordChanged = true;
-                    } else if (next.areas.size() == 1 && !next.areas.get(0).equals(live.mtrRect)) {
-                        next = next.withAreas(List.of(live.mtrRect));
+                    } else if (next.areas.size() == 1 && !next.areas.get(0).sameXZ(live.mtrRect)) {
+                        final StationArea prev = next.areas.get(0);
+                        next = next.withAreas(List.of(new StationArea(
+                                live.mtrRect.minX, prev.minY, live.mtrRect.minZ,
+                                live.mtrRect.maxX, prev.maxY, live.mtrRect.maxZ)));
                         recordChanged = true;
                     }
                 }

@@ -6,13 +6,11 @@ import com.stationdata.data.StationRecord;
 
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 
 /**
- * Immutable read-only view of a station's structured metadata.
- * Notice: numbering("default") / numbering("") / numbering(null) ALWAYS returns null.
+ * Immutable read-only view of one station's raw metadata.
+ * Notice: {@code numberingsForLine("default")} / blank / null ALWAYS returns an empty array.
  */
 public final class StationView {
     public final long stationId;
@@ -21,10 +19,9 @@ public final class StationView {
     public final String zh;
     public final String ko;
     public final String ruby;
-    public final String mtrBilingual;
-    public final String interchangeGroup;
+    public final List<Long> connectedStationIds;
     public final List<AreaView> areas;
-    public final Map<String, NumberingView> numberings;
+    public final List<NumberingView> numberings;
 
     public StationView(StationRecord src) {
         this.stationId = src.stationId;
@@ -33,8 +30,7 @@ public final class StationView {
         this.zh = src.names.zh;
         this.ko = src.names.ko;
         this.ruby = src.names.ruby;
-        this.mtrBilingual = src.names.toMtrBilingual();
-        this.interchangeGroup = src.interchangeGroup;
+        this.connectedStationIds = src.connectedStationIds;
 
         final List<AreaView> areaViews = new ArrayList<>(src.areas.size());
         for (StationArea a : src.areas) {
@@ -42,11 +38,11 @@ public final class StationView {
         }
         this.areas = Collections.unmodifiableList(areaViews);
 
-        final Map<String, NumberingView> numViews = new LinkedHashMap<>();
-        for (Map.Entry<String, StationNumbering> e : src.numberings.entrySet()) {
-            numViews.put(e.getKey(), new NumberingView(e.getValue()));
+        final List<NumberingView> numViews = new ArrayList<>(src.numberings.size());
+        for (StationNumbering n : src.numberings) {
+            numViews.add(new NumberingView(n));
         }
-        this.numberings = Collections.unmodifiableMap(numViews);
+        this.numberings = Collections.unmodifiableList(numViews);
     }
 
     public long stationId() { return stationId; }
@@ -55,38 +51,32 @@ public final class StationView {
     public String zh() { return zh; }
     public String ko() { return ko; }
     public String ruby() { return ruby; }
-    public String mtrBilingual() { return mtrBilingual; }
-    public String interchangeGroup() { return interchangeGroup; }
 
-    public String nameForLang(int langIndex) {
-        return switch (langIndex) {
-            case 1 -> !en.isEmpty() ? en : ja;
-            case 2 -> !zh.isEmpty() ? zh : (!ja.isEmpty() ? ja : en);
-            case 3 -> !ko.isEmpty() ? ko : (!en.isEmpty() ? en : ja);
-            default -> !ja.isEmpty() ? ja : en;
-        };
+    public long[] connectedStationIds() {
+        final long[] out = new long[connectedStationIds.size()];
+        for (int i = 0; i < connectedStationIds.size(); i++) {
+            out[i] = connectedStationIds.get(i);
+        }
+        return out;
     }
 
-    /** Always returns null for null, blank, or "default". */
-    public NumberingView numbering(String lineKey) {
-        if (StationNumbering.isDefaultKey(lineKey)) {
-            return null;
+    /** Returns all Numberings bound to {@code lineId}. Always returns empty array for null/blank/"default". */
+    public NumberingView[] numberingsForLine(String lineId) {
+        if (StationNumbering.isDefaultKey(lineId) || numberings.isEmpty()) {
+            return new NumberingView[0];
         }
-        final String trimmed = lineKey.trim();
-        final NumberingView exact = numberings.get(trimmed);
-        if (exact != null) {
-            return exact;
-        }
-        for (Map.Entry<String, NumberingView> e : numberings.entrySet()) {
-            if (e.getKey().equalsIgnoreCase(trimmed)) {
-                return e.getValue();
+        final String trimmed = lineId.trim();
+        final List<NumberingView> out = new ArrayList<>();
+        for (NumberingView n : numberings) {
+            if (n.lineId.equals(trimmed)) {
+                out.add(n);
             }
         }
-        return null;
+        return out.toArray(new NumberingView[0]);
     }
 
     public NumberingView[] allNumberings() {
-        return numberings.values().toArray(new NumberingView[0]);
+        return numberings.toArray(new NumberingView[0]);
     }
 
     public AreaView[] allAreas() {

@@ -4,33 +4,31 @@ import java.util.List;
 import java.util.Objects;
 
 /**
- * Immutable axis-aligned 2D rectangle (with optional minY/maxY reserved for 3D queries).
- * Coordinates are automatically normalized so minX <= maxX and minZ <= maxZ.
+ * Immutable 3D axis-aligned station area box.
+ * Coordinates are automatically normalized so min <= max on all three axes.
  */
 public final class StationArea {
+    public static final int DEFAULT_MIN_Y = -64;
+    public static final int DEFAULT_MAX_Y = 320;
+
     public final int minX;
+    public final int minY;
     public final int minZ;
     public final int maxX;
+    public final int maxY;
     public final int maxZ;
-    public final Integer minY;
-    public final Integer maxY;
 
     public StationArea(int x1, int z1, int x2, int z2) {
-        this(x1, z1, x2, z2, null, null);
+        this(x1, DEFAULT_MIN_Y, z1, x2, DEFAULT_MAX_Y, z2);
     }
 
-    public StationArea(int x1, int z1, int x2, int z2, Integer y1, Integer y2) {
+    public StationArea(int x1, int y1, int z1, int x2, int y2, int z2) {
         this.minX = Math.min(x1, x2);
         this.maxX = Math.max(x1, x2);
+        this.minY = Math.min(y1, y2);
+        this.maxY = Math.max(y1, y2);
         this.minZ = Math.min(z1, z2);
         this.maxZ = Math.max(z1, z2);
-        if (y1 != null && y2 != null) {
-            this.minY = Math.min(y1, y2);
-            this.maxY = Math.max(y1, y2);
-        } else {
-            this.minY = y1;
-            this.maxY = y2;
-        }
     }
 
     public boolean contains(int x, int z) {
@@ -38,16 +36,7 @@ public final class StationArea {
     }
 
     public boolean contains(int x, int y, int z) {
-        if (!contains(x, z)) {
-            return false;
-        }
-        if (minY != null && y < minY) {
-            return false;
-        }
-        if (maxY != null && y > maxY) {
-            return false;
-        }
-        return true;
+        return contains(x, z) && y >= minY && y <= maxY;
     }
 
     public boolean intersects(StationArea other) {
@@ -58,42 +47,54 @@ public final class StationArea {
                 && this.minZ <= other.maxZ && this.maxZ >= other.minZ;
     }
 
+    public boolean sameXZ(StationArea other) {
+        if (other == null) {
+            return false;
+        }
+        return this.minX == other.minX && this.maxX == other.maxX
+                && this.minZ == other.minZ && this.maxZ == other.maxZ;
+    }
+
     public static StationArea enclosing(List<StationArea> areas) {
         if (areas == null || areas.isEmpty()) {
             return null;
         }
         int minX = Integer.MAX_VALUE;
+        int minY = Integer.MAX_VALUE;
         int minZ = Integer.MAX_VALUE;
         int maxX = Integer.MIN_VALUE;
+        int maxY = Integer.MIN_VALUE;
         int maxZ = Integer.MIN_VALUE;
         for (StationArea area : areas) {
             if (area == null) continue;
             if (area.minX < minX) minX = area.minX;
+            if (area.minY < minY) minY = area.minY;
             if (area.minZ < minZ) minZ = area.minZ;
             if (area.maxX > maxX) maxX = area.maxX;
+            if (area.maxY > maxY) maxY = area.maxY;
             if (area.maxZ > maxZ) maxZ = area.maxZ;
         }
         if (minX == Integer.MAX_VALUE) {
             return null;
         }
-        return new StationArea(minX, minZ, maxX, maxZ);
+        return new StationArea(minX, minY, minZ, maxX, maxY, maxZ);
     }
 
     @Override
     public boolean equals(Object o) {
         if (this == o) return true;
         if (!(o instanceof StationArea that)) return false;
-        return minX == that.minX && minZ == that.minZ && maxX == that.maxX && maxZ == that.maxZ
-                && Objects.equals(minY, that.minY) && Objects.equals(maxY, that.maxY);
+        return minX == that.minX && minY == that.minY && minZ == that.minZ
+                && maxX == that.maxX && maxY == that.maxY && maxZ == that.maxZ;
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(minX, minZ, maxX, maxZ, minY, maxY);
+        return Objects.hash(minX, minY, minZ, maxX, maxY, maxZ);
     }
 
     @Override
     public String toString() {
-        return "(" + minX + "," + minZ + ")..(" + maxX + "," + maxZ + ")";
+        return "(" + minX + "," + minY + "," + minZ + ")..(" + maxX + "," + maxY + "," + maxZ + ")";
     }
 }

@@ -205,10 +205,10 @@ public final class StationDataCommands {
         sb.append("[StationData] Station ").append(stationId)
                 .append(" | MTR=").append(st.names.toMtrBilingual())
                 .append(" | names=").append(st.names)
-                .append(" | group=").append(st.interchangeGroup.isEmpty() ? "(none)" : st.interchangeGroup)
+                .append(" | connected=").append(st.connectedStationIds)
                 .append(" | areas=").append(st.areas)
-                .append(" | numberings=").append(st.numberings.values())
-                .append(" | defaultNumbering=").append(st.numberingFor("default"));
+                .append(" | numberings=").append(st.numberings)
+                .append(" | defaultNumbering=").append(st.numberingsForLine("default"));
         src.sendSuccess(() -> Component.literal(sb.toString()), false);
         return 1;
     }
@@ -218,23 +218,21 @@ public final class StationDataCommands {
         final LineRecord line = snap.lineForRoute(routeId);
         if (line == null) {
             src.sendSuccess(() -> Component.literal(
-                    "[StationData] Route " + routeId + " is not mapped to any line (default: no Numbering)."), false);
+                    "[LineData] Route " + routeId + " is not mapped to any line."), false);
             return 1;
         }
         final StringBuilder matched = new StringBuilder();
-        if (!line.numberingKey.isEmpty()) {
-            for (StationRecord st : snap.stations.values()) {
-                final StationNumbering num = st.numberingFor(line.numberingKey);
-                if (num != null) {
-                    if (matched.length() > 0) matched.append(", ");
-                    matched.append(st.names.ja).append("=").append(num.numbering);
-                }
+        for (StationRecord st : snap.stations.values()) {
+            final List<StationNumbering> nums = st.numberingsForLine(line.lineId);
+            if (!nums.isEmpty()) {
+                if (matched.length() > 0) matched.append(", ");
+                matched.append(st.names.primaryDisplay()).append("=").append(nums);
             }
         }
         src.sendSuccess(() -> Component.literal(
-                "[StationData] Route " + routeId + " -> lineId=" + line.lineId
-                        + " numberingKey=" + (line.numberingKey.isEmpty() ? "(none)" : line.numberingKey)
-                        + " symbol=" + line.symbol + " names=" + line.names
+                "[LineData] Route " + routeId + " -> lineId=" + line.lineId
+                        + " numbering=" + (line.numberingKey.isEmpty() ? "(none)" : line.numberingKey)
+                        + " names=" + line.names
                         + " | stationNumberings=[" + matched + "]"), false);
         return 1;
     }

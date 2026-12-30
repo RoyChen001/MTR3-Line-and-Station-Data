@@ -1,7 +1,6 @@
 package com.stationdata.api;
 
 import com.stationdata.core.StationDataRuntime;
-import com.stationdata.data.LineRecord;
 import com.stationdata.data.StationDataSnapshot;
 import com.stationdata.data.StationNumbering;
 import com.stationdata.data.StationRecord;
@@ -11,8 +10,8 @@ import java.util.Collections;
 import java.util.List;
 
 /**
- * Stable, thread-safe, read-only public Java API for StationData.
- * Consumed by YJCM-PIDS-Addon and any downstream mods.
+ * Thread-safe, read-only public Java API for station data ({@code stations.json}).
+ * Line queries live exclusively in {@link LineDataApi}.
  */
 public final class StationDataApi {
     private StationDataApi() {
@@ -31,41 +30,25 @@ public final class StationDataApi {
         return r == null ? null : new StationView(r);
     }
 
-    public static LineView line(String lineKey) {
-        final LineRecord r = StationDataRuntime.readSnapshot().line(lineKey);
-        return r == null ? null : new LineView(r);
-    }
-
-    public static LineView lineForRoute(long routeId) {
-        final LineRecord r = StationDataRuntime.readSnapshot().lineForRoute(routeId);
-        return r == null ? null : new LineView(r);
-    }
-
     /**
-     * Returns Numbering for (stationId, lineKey). Strictly returns null for "default" / empty / unknown.
+     * Returns all raw Numbering entries for (stationId, lineId).
+     * Strictly returns an empty list for null, blank, "default", or unknown IDs.
      */
-    public static NumberingView numbering(long stationId, String lineKey) {
-        final StationNumbering n = StationDataRuntime.readSnapshot().numberingFor(stationId, lineKey);
-        return n == null ? null : new NumberingView(n);
-    }
-
-    /**
-     * Resolves lineKey via routeId in lines.json, then returns that station's Numbering for that line.
-     * Strictly returns null if routeId is unmapped or the station has no Numbering for that line.
-     */
-    public static NumberingView numberingForRoute(long stationId, long routeId) {
-        final StationNumbering n = StationDataRuntime.readSnapshot().numberingForRoute(stationId, routeId);
-        return n == null ? null : new NumberingView(n);
-    }
-
-    public static List<StationView> interchangeStations(long stationId) {
-        final List<StationRecord> list = StationDataRuntime.readSnapshot().interchangeStations(stationId);
-        if (list.isEmpty()) {
+    public static List<NumberingView> numberings(long stationId, String lineId) {
+        if (StationNumbering.isDefaultKey(lineId)) {
             return Collections.emptyList();
         }
-        final List<StationView> out = new ArrayList<>(list.size());
-        for (StationRecord r : list) {
-            out.add(new StationView(r));
+        final StationRecord r = StationDataRuntime.readSnapshot().station(stationId);
+        if (r == null) {
+            return Collections.emptyList();
+        }
+        final List<StationNumbering> matched = r.numberingsForLine(lineId);
+        if (matched.isEmpty()) {
+            return Collections.emptyList();
+        }
+        final List<NumberingView> out = new ArrayList<>(matched.size());
+        for (StationNumbering n : matched) {
+            out.add(new NumberingView(n));
         }
         return Collections.unmodifiableList(out);
     }
@@ -75,15 +58,6 @@ public final class StationDataApi {
         final List<StationView> out = new ArrayList<>(snap.stations.size());
         for (StationRecord r : snap.stations.values()) {
             out.add(new StationView(r));
-        }
-        return Collections.unmodifiableList(out);
-    }
-
-    public static List<LineView> allLines() {
-        final StationDataSnapshot snap = StationDataRuntime.readSnapshot();
-        final List<LineView> out = new ArrayList<>(snap.lines.size());
-        for (LineRecord r : snap.lines.values()) {
-            out.add(new LineView(r));
         }
         return Collections.unmodifiableList(out);
     }

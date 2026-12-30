@@ -222,8 +222,8 @@ public final class StationDataNetwork {
 
                 final ServerLevel level = player.serverLevel();
                 final StationRecord withDim = parsed.dimension.isEmpty()
-                        ? parsed.withDimensionAndMtrName(level.dimension().location().toString(), parsed.names.toMtrBilingual())
-                        : parsed.withDimensionAndMtrName(parsed.dimension, parsed.names.toMtrBilingual());
+                        ? parsed.withDimension(level.dimension().location().toString())
+                        : parsed;
 
                 final StationDataSnapshot next = store.upsertStation(withDim);
                 StationDataRuntime.updateServerSnapshot(next);

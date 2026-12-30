@@ -17,8 +17,8 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * Immutable snapshot of all stations and lines, safe for lock-free concurrent reads across
- * server, render, PIDS async, and script threads.
+ * Immutable snapshot of all stations ({@code stations.json}) and lines ({@code lines.json}),
+ * safe for lock-free concurrent reads across server, render, and script threads.
  */
 public final class StationDataSnapshot {
     public static final StationDataSnapshot EMPTY = new StationDataSnapshot(0L, Collections.emptyMap(), Collections.emptyMap());
@@ -29,7 +29,7 @@ public final class StationDataSnapshot {
     public final Map<String, LineRecord> lines;
 
     private final Map<Long, LineRecord> routeIdToLine;
-    private final Map<String, List<StationRecord>> interchangeGroups;
+    private final Map<Long, LineService> routeIdToService;
 
     public StationDataSnapshot(long version, Map<Long, StationRecord> stations, Map<String, LineRecord> lines) {
         this.version = version;
@@ -42,8 +42,7 @@ public final class StationDataSnapshot {
 
         final Map<String, LineRecord> lnCopy = new LinkedHashMap<>();
         if (lines != null) {
-            for (Map.Entry<String, LineRecord> e : lines.entrySet()) {
-                final LineRecord rec = e.getValue();
+            for (LineRecord rec : lines.values()) {
                 if (rec != null && !rec.lineId.isEmpty()) {
                     lnCopy.put(rec.lineId, rec);
                 }
@@ -51,89 +50,44 @@ public final class StationDataSnapshot {
         }
         this.lines = Collections.unmodifiableMap(lnCopy);
 
-        final Map<Long, LineRecord> routeIndex = new HashMap<>();
+        final Map<Long, LineRecord> routeLineIndex = new HashMap<>();
+        final Map<Long, LineService> routeServiceIndex = new HashMap<>();
         for (LineRecord line : this.lines.values()) {
             for (Long routeId : line.routeIds) {
                 if (routeId != null && routeId != 0L) {
-                    routeIndex.putIfAbsent(routeId, line);
+                    routeLineIndex.putIfAbsent(routeId, line);
+                }
+            }
+            for (LineService svc : line.services) {
+                for (Long routeId : svc.mtrRouteIds.values()) {
+                    if (routeId != null && routeId != 0L) {
+                        routeLineIndex.putIfAbsent(routeId, line);
+                        routeServiceIndex.putIfAbsent(routeId, svc);
+                    }
                 }
             }
         }
-        this.routeIdToLine = Collections.unmodifiableMap(routeIndex);
-
-        final Map<String, List<StationRecord>> groups = new HashMap<>();
-        for (StationRecord st : this.stations.values()) {
-            if (!st.interchangeGroup.isEmpty()) {
-                groups.computeIfAbsent(st.interchangeGroup, k -> new ArrayList<>()).add(st);
-            }
-        }
-        final Map<String, List<StationRecord>> frozenGroups = new HashMap<>();
-        for (Map.Entry<String, List<StationRecord>> e : groups.entrySet()) {
-            frozenGroups.put(e.getKey(), Collections.unmodifiableList(e.getValue()));
-        }
-        this.interchangeGroups = Collections.unmodifiableMap(frozenGroups);
+        this.routeIdToLine = Collections.unmodifiableMap(routeLineIndex);
+        this.routeIdToService = Collections.unmodifiableMap(routeServiceIndex);
     }
 
     public StationRecord station(long stationId) {
         return stations.get(stationId);
     }
 
-    public LineRecord line(String lineIdOrKey) {
-        if (lineIdOrKey == null || lineIdOrKey.isBlank()) {
+    public LineRecord line(String lineId) {
+        if (lineId == null || lineId.isBlank()) {
             return null;
         }
-        final String trimmed = lineIdOrKey.trim();
-        final LineRecord exact = lines.get(trimmed);
-        if (exact != null) {
-            return exact;
-        }
-        if (StationNumbering.isDefaultKey(trimmed)) {
-            return null;
-        }
-        for (LineRecord rec : lines.values()) {
-            if (!rec.numberingKey.isEmpty() && rec.numberingKey.equalsIgnoreCase(trimmed)) {
-                return rec;
-            }
-        }
-        return null;
+        return lines.get(lineId.trim());
     }
 
     public LineRecord lineForRoute(long routeId) {
         return routeId == 0L ? null : routeIdToLine.get(routeId);
     }
 
-    /**
-     * Exact Numbering lookup by lineKey. Strictly returns null for "default" / blank / unknown.
-     */
-    public StationNumbering numberingFor(long stationId, String lineKey) {
-        if (StationNumbering.isDefaultKey(lineKey)) {
-            return null;
-        }
-        final StationRecord st = stations.get(stationId);
-        return st == null ? null : st.numberingFor(lineKey);
-    }
-
-    /**
-     * Resolves line via routeId -> lines.json (unique lineId), then returns that station's Numbering
-     * for that line's numberingKey.
-     */
-    public StationNumbering numberingForRoute(long stationId, long routeId) {
-        final LineRecord line = lineForRoute(routeId);
-        if (line == null || line.numberingKey.isEmpty()) {
-            return null;
-        }
-        return numberingFor(stationId, line.numberingKey);
-    }
-
-    public List<StationRecord> interchangeStations(long stationId) {
-        final StationRecord st = stations.get(stationId);
-        if (st == null) {
-            return Collections.emptyList();
-        }
-        if (st.interchangeGroup.isEmpty()) {
-            return List.of(st);
-        }
-        return interchangeGroups.getOrDefault(st.interchangeGroup, List.of(st));
+    public LineService serviceForRoute(long routeId) {
+        return routeId == 0L ? null : routeIdToService.get(routeId);
     }
 
     // ------------------------------------------------------------------
@@ -213,51 +167,65 @@ public final class StationDataSnapshot {
 
     public static JsonObject stationToJson(StationRecord st) {
         final JsonObject o = new JsonObject();
-        if (!st.mtrName.isEmpty()) {
-            o.addProperty("_mtrName", st.mtrName);
-        }
         if (!st.dimension.isEmpty()) {
             o.addProperty("dimension", st.dimension);
         }
         o.add("names", namesToJson(st.names));
-        if (!st.interchangeGroup.isEmpty()) {
-            o.addProperty("interchangeGroup", st.interchangeGroup);
+        if (!st.connectedStationIds.isEmpty()) {
+            final JsonArray conn = new JsonArray();
+            for (Long cid : st.connectedStationIds) {
+                conn.add(cid);
+            }
+            o.add("connectedStationIds", conn);
         }
         if (!st.areas.isEmpty()) {
             final JsonArray arr = new JsonArray();
             for (StationArea a : st.areas) {
                 final JsonObject ao = new JsonObject();
                 ao.addProperty("x1", a.minX);
+                ao.addProperty("y1", a.minY);
                 ao.addProperty("z1", a.minZ);
                 ao.addProperty("x2", a.maxX);
+                ao.addProperty("y2", a.maxY);
                 ao.addProperty("z2", a.maxZ);
-                if (a.minY != null) ao.addProperty("minY", a.minY);
-                if (a.maxY != null) ao.addProperty("maxY", a.maxY);
                 arr.add(ao);
             }
             o.add("areas", arr);
         }
-        final JsonObject nums = new JsonObject();
-        for (StationNumbering n : st.numberings.values()) {
+        final JsonArray nums = new JsonArray();
+        for (StationNumbering n : st.numberings) {
             final JsonObject no = new JsonObject();
-            no.addProperty("numbering", n.numbering);
+            if (!n.lineId.isEmpty()) no.addProperty("lineId", n.lineId);
+            if (!n.prefix.isEmpty()) no.addProperty("prefix", n.prefix);
+            if (!n.number.isEmpty()) no.addProperty("number", n.number);
             if (!n.shape.isEmpty()) no.addProperty("shape", n.shape);
             if (!n.ringColor.isEmpty()) no.addProperty("ringColor", n.ringColor);
             if (!n.bgColor.isEmpty()) no.addProperty("bgColor", n.bgColor);
             if (!n.textColor.isEmpty()) no.addProperty("textColor", n.textColor);
-            nums.add(n.lineKey, no);
+            nums.add(no);
         }
         o.add("numberings", nums);
         return o;
     }
 
     public static StationRecord parseStationEntry(long stationId, JsonObject o) {
-        final String mtrName = optString(o, "_mtrName");
         final String dim = optString(o, "dimension");
         final LocalizedNames names = o.has("names") && o.get("names").isJsonObject()
                 ? parseNames(o.getAsJsonObject("names"))
-                : LocalizedNames.parseFromMtr(mtrName);
-        final String group = optString(o, "interchangeGroup");
+                : LocalizedNames.EMPTY;
+
+        final List<Long> connected = new ArrayList<>();
+        if (o.has("connectedStationIds") && o.get("connectedStationIds").isJsonArray()) {
+            for (JsonElement elem : o.getAsJsonArray("connectedStationIds")) {
+                if (elem.isJsonPrimitive()) {
+                    try {
+                        final long cid = elem.getAsLong();
+                        if (cid != 0L && cid != stationId) connected.add(cid);
+                    } catch (Exception ignored) {
+                    }
+                }
+            }
+        }
 
         final List<StationArea> areas = new ArrayList<>();
         if (o.has("areas") && o.get("areas").isJsonArray()) {
@@ -265,48 +233,35 @@ public final class StationDataSnapshot {
                 if (!elem.isJsonObject()) continue;
                 final JsonObject ao = elem.getAsJsonObject();
                 if (ao.has("x1") && ao.has("z1") && ao.has("x2") && ao.has("z2")) {
-                    final Integer minY = ao.has("minY") && ao.get("minY").isJsonPrimitive() ? ao.get("minY").getAsInt() : null;
-                    final Integer maxY = ao.has("maxY") && ao.get("maxY").isJsonPrimitive() ? ao.get("maxY").getAsInt() : null;
+                    final int y1 = optInt(ao, "y1", StationArea.DEFAULT_MIN_Y);
+                    final int y2 = optInt(ao, "y2", StationArea.DEFAULT_MAX_Y);
                     areas.add(new StationArea(
-                            ao.get("x1").getAsInt(),
-                            ao.get("z1").getAsInt(),
-                            ao.get("x2").getAsInt(),
-                            ao.get("z2").getAsInt(),
-                            minY, maxY));
+                            ao.get("x1").getAsInt(), y1, ao.get("z1").getAsInt(),
+                            ao.get("x2").getAsInt(), y2, ao.get("z2").getAsInt()));
                 }
             }
         }
 
-        final Map<String, StationNumbering> nums = new LinkedHashMap<>();
-        if (o.has("numberings") && o.get("numberings").isJsonObject()) {
-            for (Map.Entry<String, JsonElement> e : o.getAsJsonObject("numberings").entrySet()) {
-                final String key = e.getKey().trim();
-                if (StationNumbering.isDefaultKey(key)) {
-                    continue;
-                }
-                final JsonElement val = e.getValue();
-                if (val.isJsonPrimitive()) {
-                    final String strVal = val.getAsString().trim();
-                    if (!strVal.isEmpty()) {
-                        nums.put(key, new StationNumbering(key, strVal, "", "", "", ""));
-                    }
-                } else if (val.isJsonObject()) {
-                    final JsonObject no = val.getAsJsonObject();
-                    final String numStr = optString(no, "numbering");
-                    if (!numStr.isEmpty()) {
-                        nums.put(key, new StationNumbering(
-                                key,
-                                numStr,
-                                optString(no, "shape"),
-                                optString(no, "ringColor"),
-                                optString(no, "bgColor"),
-                                optString(no, "textColor")
-                        ));
-                    }
+        final List<StationNumbering> nums = new ArrayList<>();
+        if (o.has("numberings") && o.get("numberings").isJsonArray()) {
+            for (JsonElement elem : o.getAsJsonArray("numberings")) {
+                if (!elem.isJsonObject()) continue;
+                final JsonObject no = elem.getAsJsonObject();
+                final StationNumbering sn = new StationNumbering(
+                        optString(no, "lineId"),
+                        optString(no, "prefix"),
+                        optString(no, "number"),
+                        optString(no, "shape"),
+                        optString(no, "ringColor"),
+                        optString(no, "bgColor"),
+                        optString(no, "textColor")
+                );
+                if (sn.isValid()) {
+                    nums.add(sn);
                 }
             }
         }
-        return new StationRecord(stationId, dim, mtrName, names, group, areas, nums);
+        return new StationRecord(stationId, dim, names, connected, areas, nums);
     }
 
     private static Map<Long, StationRecord> parseStationsObject(JsonObject obj) {
@@ -358,12 +313,8 @@ public final class StationDataSnapshot {
                 if (stop.stationId != 0L) so.addProperty("stationId", stop.stationId);
                 if (stop.downPlatformId != 0L) so.addProperty("downPlatformId", stop.downPlatformId);
                 if (stop.upPlatformId != 0L) so.addProperty("upPlatformId", stop.upPlatformId);
-                if (!stop.downByCars.isEmpty()) {
-                    so.add("downByCars", carMapToJson(stop.downByCars));
-                }
-                if (!stop.upByCars.isEmpty()) {
-                    so.add("upByCars", carMapToJson(stop.upByCars));
-                }
+                if (!stop.downByCars.isEmpty()) so.add("downByCars", carMapToJson(stop.downByCars));
+                if (!stop.upByCars.isEmpty()) so.add("upByCars", carMapToJson(stop.upByCars));
                 stopsArr.add(so);
             }
             o.add("stops", stopsArr);
@@ -379,15 +330,11 @@ public final class StationDataSnapshot {
                 so.addProperty("directionMode", svc.directionMode);
                 if (!svc.carCounts.isEmpty()) {
                     final JsonArray cars = new JsonArray();
-                    for (Integer c : svc.carCounts) {
-                        cars.add(c);
-                    }
+                    for (Integer c : svc.carCounts) cars.add(c);
                     so.add("carCounts", cars);
                 }
                 final JsonArray sids = new JsonArray();
-                for (Long sid : svc.stopStationIds) {
-                    sids.add(sid);
-                }
+                for (Long sid : svc.stopStationIds) sids.add(sid);
                 so.add("stopStationIds", sids);
                 so.addProperty("routeType", svc.routeType);
                 so.addProperty("isLightRailRoute", svc.isLightRailRoute);
@@ -406,9 +353,7 @@ public final class StationDataSnapshot {
             o.add("services", svcArr);
         }
         final JsonArray rids = new JsonArray();
-        for (Long rid : line.routeIds) {
-            rids.add(rid);
-        }
+        for (Long rid : line.routeIds) rids.add(rid);
         o.add("routeIds", rids);
         if (!line.extensions.isEmpty()) {
             o.add("extensions", GSON.toJsonTree(line.extensions));
@@ -425,18 +370,14 @@ public final class StationDataSnapshot {
     }
 
     private static Map<Integer, Long> parseCarMap(JsonObject obj) {
-        if (obj == null) {
-            return Collections.emptyMap();
-        }
+        if (obj == null) return Collections.emptyMap();
         final Map<Integer, Long> out = new LinkedHashMap<>();
         for (Map.Entry<String, JsonElement> e : obj.entrySet()) {
             if (!e.getValue().isJsonPrimitive()) continue;
             try {
                 final int cars = Integer.parseInt(e.getKey().trim());
                 final long pid = e.getValue().getAsLong();
-                if (cars > 0 && pid != 0L) {
-                    out.put(cars, pid);
-                }
+                if (cars > 0 && pid != 0L) out.put(cars, pid);
             } catch (Exception ignored) {
             }
         }
@@ -445,11 +386,7 @@ public final class StationDataSnapshot {
 
     @SuppressWarnings("unchecked")
     public static LineRecord parseLineEntry(String lineId, JsonObject o) {
-        // Backward compatible with v1 numberingKey / symbol fields
-        String numbering = optString(o, "numbering");
-        if (numbering.isEmpty()) numbering = optString(o, "numberingKey");
-        if (numbering.isEmpty()) numbering = optString(o, "symbol");
-
+        final String numbering = optString(o, "numbering");
         final LocalizedNames names = o.has("names") && o.get("names").isJsonObject()
                 ? parseNames(o.getAsJsonObject("names"))
                 : LocalizedNames.EMPTY;
@@ -466,26 +403,14 @@ public final class StationDataSnapshot {
         }
         final String transportMode = optString(o, "transportMode");
 
-        // Track v1 platformId -> stationId mapping for seamless service migration
-        final Map<Long, Long> v1PlatformToStation = new HashMap<>();
         final List<LineStop> stops = new ArrayList<>();
         if (o.has("stops") && o.get("stops").isJsonArray()) {
             for (JsonElement elem : o.getAsJsonArray("stops")) {
                 if (!elem.isJsonObject()) continue;
                 final JsonObject so = elem.getAsJsonObject();
                 final long sid = optLong(so, "stationId");
-                long downPid = optLong(so, "downPlatformId");
+                final long downPid = optLong(so, "downPlatformId");
                 final long upPid = optLong(so, "upPlatformId");
-                final long legacyPid = optLong(so, "platformId");
-                if (downPid == 0L && legacyPid != 0L) {
-                    downPid = legacyPid;
-                }
-                if (legacyPid != 0L && sid != 0L) {
-                    v1PlatformToStation.put(legacyPid, sid);
-                }
-                if (downPid != 0L && sid != 0L) {
-                    v1PlatformToStation.putIfAbsent(downPid, sid);
-                }
                 final Map<Integer, Long> downByCars = so.has("downByCars") && so.get("downByCars").isJsonObject()
                         ? parseCarMap(so.getAsJsonObject("downByCars"))
                         : Collections.emptyMap();
@@ -503,16 +428,9 @@ public final class StationDataSnapshot {
             for (JsonElement elem : o.getAsJsonArray("services")) {
                 if (!elem.isJsonObject()) continue;
                 final JsonObject so = elem.getAsJsonObject();
-
-                // Multilingual names (v2) with v1 single "name" migration
                 final LocalizedNames svcNames = so.has("names") && so.get("names").isJsonObject()
                         ? parseNames(so.getAsJsonObject("names"))
-                        : LocalizedNames.parseFromMtr(optString(so, "name"));
-
-                final String dirMode = so.has("directionMode")
-                        ? optString(so, "directionMode")
-                        : LineService.DIR_DOWN; // v1 services were single-direction
-
+                        : LocalizedNames.EMPTY;
                 final List<Integer> carCounts = new ArrayList<>();
                 if (so.has("carCounts") && so.get("carCounts").isJsonArray()) {
                     for (JsonElement ce : so.getAsJsonArray("carCounts")) {
@@ -525,8 +443,6 @@ public final class StationDataSnapshot {
                         }
                     }
                 }
-
-                // v2 stopStationIds with v1 stopPlatformIds migration
                 final List<Long> stopStationIds = new ArrayList<>();
                 if (so.has("stopStationIds") && so.get("stopStationIds").isJsonArray()) {
                     for (JsonElement pe : so.getAsJsonArray("stopStationIds")) {
@@ -538,50 +454,25 @@ public final class StationDataSnapshot {
                             }
                         }
                     }
-                } else if (so.has("stopPlatformIds") && so.get("stopPlatformIds").isJsonArray()) {
-                    final Set<Long> migratedSids = new LinkedHashSet<>();
-                    for (JsonElement pe : so.getAsJsonArray("stopPlatformIds")) {
-                        if (pe.isJsonPrimitive()) {
-                            try {
-                                final long pid = pe.getAsLong();
-                                final Long mappedSid = v1PlatformToStation.get(pid);
-                                if (mappedSid != null && mappedSid != 0L) {
-                                    migratedSids.add(mappedSid);
-                                }
-                            } catch (Exception ignored) {
-                            }
-                        }
-                    }
-                    stopStationIds.addAll(migratedSids);
                 }
-
-                // v2 mtrRouteIds map with v1 single mtrRouteId migration
                 final Map<String, Long> mtrRouteIds = new LinkedHashMap<>();
                 if (so.has("mtrRouteIds") && so.get("mtrRouteIds").isJsonObject()) {
                     for (Map.Entry<String, JsonElement> re : so.getAsJsonObject("mtrRouteIds").entrySet()) {
                         if (re.getValue().isJsonPrimitive()) {
                             try {
                                 final long rid = re.getValue().getAsLong();
-                                if (rid != 0L) {
-                                    mtrRouteIds.put(re.getKey().trim(), rid);
-                                }
+                                if (rid != 0L) mtrRouteIds.put(re.getKey().trim(), rid);
                             } catch (Exception ignored) {
                             }
                         }
                     }
-                } else {
-                    final long legacyRid = optLong(so, "mtrRouteId");
-                    if (legacyRid != 0L) {
-                        mtrRouteIds.put(LineService.routeSlotKey(false, 0), legacyRid);
-                    }
                 }
-
                 services.add(new LineService(
                         optString(so, "id"),
                         svcNames,
                         optString(so, "routeNameOverride"),
                         optString(so, "color"),
-                        dirMode,
+                        optString(so, "directionMode"),
                         carCounts,
                         stopStationIds,
                         optString(so, "routeType"),
@@ -625,28 +516,6 @@ public final class StationDataSnapshot {
         return out;
     }
 
-    private static long optLong(JsonObject o, String key) {
-        if (o == null || !o.has(key) || o.get(key).isJsonNull()) {
-            return 0L;
-        }
-        try {
-            return o.get(key).getAsLong();
-        } catch (Exception e) {
-            return 0L;
-        }
-    }
-
-    private static boolean optBoolean(JsonObject o, String key, boolean fallback) {
-        if (o == null || !o.has(key) || o.get(key).isJsonNull()) {
-            return fallback;
-        }
-        try {
-            return o.get(key).getAsBoolean();
-        } catch (Exception e) {
-            return fallback;
-        }
-    }
-
     private static JsonObject namesToJson(LocalizedNames n) {
         final JsonObject o = new JsonObject();
         o.addProperty("ja", n.ja);
@@ -668,13 +537,38 @@ public final class StationDataSnapshot {
     }
 
     private static String optString(JsonObject o, String key) {
-        if (o == null || !o.has(key) || o.get(key).isJsonNull()) {
-            return "";
-        }
+        if (o == null || !o.has(key) || o.get(key).isJsonNull()) return "";
         try {
             return o.get(key).getAsString().trim();
         } catch (Exception e) {
             return "";
+        }
+    }
+
+    private static long optLong(JsonObject o, String key) {
+        if (o == null || !o.has(key) || o.get(key).isJsonNull()) return 0L;
+        try {
+            return o.get(key).getAsLong();
+        } catch (Exception e) {
+            return 0L;
+        }
+    }
+
+    private static int optInt(JsonObject o, String key, int fallback) {
+        if (o == null || !o.has(key) || o.get(key).isJsonNull()) return fallback;
+        try {
+            return o.get(key).getAsInt();
+        } catch (Exception e) {
+            return fallback;
+        }
+    }
+
+    private static boolean optBoolean(JsonObject o, String key, boolean fallback) {
+        if (o == null || !o.has(key) || o.get(key).isJsonNull()) return fallback;
+        try {
+            return o.get(key).getAsBoolean();
+        } catch (Exception e) {
+            return fallback;
         }
     }
 }
