@@ -48,8 +48,7 @@
 - `/stationdata inspect station <stationId>` / `route <routeId>` — 查看结构化数据与 `Numbering` 匹配结果
 
 ## 版本号规则
-- **Modrinth（正式版）**：纯语义化版本号 `MAJOR.MINOR.PATCH`（当前基线 `0.2.0`），仅在 Modrinth 正式发布时递增语义化版本号。
-- **GitHub（Beta 构建）**：每次推送到 `main` 由 GitHub Actions 自动构建并标记为预发布（`prerelease`），版本号格式为 `MAJOR.MINOR.PATCH-beta.yyMMdd-NN`（如 `0.2.0-beta.261231-01`），与当前基线语义化版本一一对应。
+- 仅在 Modrinth 正式发布时递增语义化版本号。
 
 ## 构建
 ```powershell
