@@ -47,11 +47,15 @@
 - `/stationdata bounds set|add|clear <stationId> ...` — 精确增改/清除车站子矩形范围
 - `/stationdata inspect station <stationId>` / `route <routeId>` — 查看结构化数据与 `Numbering` 匹配结果
 
+## 版本号规则
+- **Modrinth（正式版）**：纯语义化版本号 `MAJOR.MINOR.PATCH`（当前基线 `0.2.0`），仅在 Modrinth 正式发布时递增语义化版本号。
+- **GitHub（Beta 构建）**：每次推送到 `main` 由 GitHub Actions 自动构建并标记为预发布（`prerelease`），版本号格式为 `MAJOR.MINOR.PATCH-beta.yyMMdd-NN`（如 `0.2.0-beta.261231-01`），与当前基线语义化版本一一对应。
+
 ## 构建
 ```powershell
 .\gradlew.bat clean test build --no-daemon --max-workers=1 --offline
 ```
-构建产物位于 `build/MTR3-Line-and-Station-Data-1.20-261230-01.jar`（`modid` 保持为 `stationdata`）。
+构建产物位于 `build/MTR3-Line-and-Station-Data-1.20-<version>.jar`（`modid` 保持为 `stationdata`）。
 
 ## 致谢
 - **[Minecraft Transit Railway (MTR)](https://github.com/jonafanho/Minecraft-Transit-Railway)** — Copyright (c) 2022 Jonathan Ho，采用 MIT License。

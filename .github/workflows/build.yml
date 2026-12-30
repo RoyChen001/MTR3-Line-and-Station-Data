@@ -27,21 +27,23 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Compute version (yyMMdd-NN)
+      - name: Compute version (MAJOR.MINOR.PATCH-beta.yyMMdd-NN)
         id: ver
         run: |
+          BASE=$(grep -E '^mod_version=' gradle.properties | head -n1 | cut -d'=' -f2 | tr -d '[:space:]')
           DATE=$(TZ=Asia/Shanghai date +%y%m%d)
+          PREFIX="${BASE}-beta.${DATE}-"
           git fetch --tags --quiet
-          MAX=$(git tag -l "${DATE}-*" | sed "s/^${DATE}-//" | grep -E '^[0-9]+$' | sort -n | tail -n1 || true)
+          MAX=$(git tag -l "${PREFIX}*" | sed "s/^${PREFIX}//" | grep -E '^[0-9]+$' | sort -n | tail -n1 || true)
           if [ -z "$MAX" ]; then
             NEXT="01"
           else
             NEXT=$(printf "%02d" $((10#$MAX + 1)))
           fi
-          VERSION="${DATE}-${NEXT}"
+          VERSION="${PREFIX}${NEXT}"
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
-          echo "Computed version: ${VERSION}"
-          echo "### Built version: \`${VERSION}\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "Computed beta version: ${VERSION}"
+          echo "### Built beta version: \`${VERSION}\`" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Make Gradle wrapper executable
         run: chmod +x gradlew
@@ -65,4 +67,5 @@ jobs:
           gh release create "$VER" "$JAR" \
             --target "$GITHUB_SHA" \
             --title "MTR3-Line-and-Station-Data ${VER}" \
+            --prerelease \
             --generate-notes
