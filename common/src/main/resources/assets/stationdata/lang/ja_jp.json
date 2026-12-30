@@ -172,5 +172,6 @@
   "gui.stationdata.diagram.new_dia": "+ 新規ダイヤ",
   "gui.stationdata.diagram.no_dia": "保存されたダイヤがありません",
   "gui.stationdata.diagram.line_meta": "%s 駅 · %s 種別",
-  "gui.stationdata.diagram.dia_meta": "%s 本 · %s パターン"
+  "gui.stationdata.diagram.dia_meta": "%s 本 · %s パターン",
+  "gui.stationdata.diagram.siding_shortage": "留置線不足：%s グループ中 %s 件割当（%s 本不足）"
 }

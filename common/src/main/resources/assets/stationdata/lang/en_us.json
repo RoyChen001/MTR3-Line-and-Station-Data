@@ -172,5 +172,6 @@
   "gui.stationdata.diagram.new_dia": "+ New Dia",
   "gui.stationdata.diagram.no_dia": "No saved diagrams for this line",
   "gui.stationdata.diagram.line_meta": "%s stops · %s svc",
-  "gui.stationdata.diagram.dia_meta": "%s trip(s) · %s pattern(s)"
+  "gui.stationdata.diagram.dia_meta": "%s trip(s) · %s pattern(s)",
+  "gui.stationdata.diagram.siding_shortage": "Siding shortage: %s group(s), %s assigned, %s missing"
 }

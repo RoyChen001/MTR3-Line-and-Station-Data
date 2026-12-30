@@ -172,5 +172,6 @@
   "gui.stationdata.diagram.new_dia": "+ 新建运行图",
   "gui.stationdata.diagram.no_dia": "当前线路暂无已保存的运行图",
   "gui.stationdata.diagram.line_meta": "%s 站 · %s 种别",
-  "gui.stationdata.diagram.dia_meta": "%s 趟班次 · %s 个模板"
+  "gui.stationdata.diagram.dia_meta": "%s 趟班次 · %s 个模板",
+  "gui.stationdata.diagram.siding_shortage": "存车线不足：共 %s 个组合，仅分配 %s 个，尚缺 %s 条"
 }

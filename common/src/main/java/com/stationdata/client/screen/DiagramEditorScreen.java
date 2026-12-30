@@ -233,6 +233,7 @@ public final class DiagramEditorScreen extends Screen {
     private final List<MutablePattern> editPatterns = new ArrayList<>();
     private final Map<String, Long> preservedRouteBindings = new LinkedHashMap<>();
     private final Map<String, Long> preservedDepotBindings = new LinkedHashMap<>();
+    private final Map<String, List<Long>> preservedSidingAssignments = new LinkedHashMap<>();
 
     private String selectedTripId = "";
     private String selectedPatternId = "";
@@ -344,6 +345,8 @@ public final class DiagramEditorScreen extends Screen {
         this.preservedRouteBindings.putAll(rec.routeBindings);
         this.preservedDepotBindings.clear();
         this.preservedDepotBindings.putAll(rec.depotBindings);
+        this.preservedSidingAssignments.clear();
+        this.preservedSidingAssignments.putAll(rec.sidingAssignments);
         this.selectedTripId = "";
         this.patternsDirty = false;
     }
@@ -357,6 +360,7 @@ public final class DiagramEditorScreen extends Screen {
         this.editPatterns.clear();
         this.preservedRouteBindings.clear();
         this.preservedDepotBindings.clear();
+        this.preservedSidingAssignments.clear();
         this.selectedTripId = "";
         this.patternsDirty = false;
     }
@@ -935,7 +939,8 @@ public final class DiagramEditorScreen extends Screen {
                 trips,
                 pats,
                 preservedRouteBindings,
-                preservedDepotBindings
+                preservedDepotBindings,
+                preservedSidingAssignments
         );
         workingDiagrams.put(record.diagramId, record);
         StationDataNetwork.sendSaveDiagramC2S(record, true);
@@ -953,6 +958,21 @@ public final class DiagramEditorScreen extends Screen {
             if (live != null) {
                 preservedRouteBindings.putAll(live.routeBindings);
                 preservedDepotBindings.putAll(live.depotBindings);
+                preservedSidingAssignments.clear();
+                preservedSidingAssignments.putAll(live.sidingAssignments);
+                if (live.sourceDepotId != 0L && !live.depotBindings.isEmpty()) {
+                    final int groupCount = live.depotBindings.size();
+                    int assignedGroups = 0;
+                    for (String k : live.depotBindings.keySet()) {
+                        final List<Long> sids = live.sidingAssignments.get(k);
+                        if (sids != null && !sids.isEmpty()) assignedGroups++;
+                    }
+                    if (assignedGroups < groupCount) {
+                        statusIsError = true;
+                        statusMessage = Component.translatable("gui.stationdata.diagram.siding_shortage",
+                                groupCount, assignedGroups, groupCount - assignedGroups).getString();
+                    }
+                }
             }
         }
     }

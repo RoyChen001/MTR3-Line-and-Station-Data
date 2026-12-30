@@ -31,7 +31,6 @@ public final class StationDataSnapshot {
 
     private final Map<Long, LineRecord> routeIdToLine;
     private final Map<Long, LineService> routeIdToService;
-    private final Map<Long, Long> sidingIdToManagedDepotId;
 
     public StationDataSnapshot(long version, Map<Long, StationRecord> stations, Map<String, LineRecord> lines) {
         this(version, stations, lines, Collections.emptyMap());
@@ -88,23 +87,6 @@ public final class StationDataSnapshot {
         }
         this.routeIdToLine = Collections.unmodifiableMap(routeLineIndex);
         this.routeIdToService = Collections.unmodifiableMap(routeServiceIndex);
-
-        final Map<Long, Long> sidingDepotIndex = new HashMap<>();
-        for (DiagramRecord dia : this.diagrams.values()) {
-            if (!dia.active || dia.sidingAssignments.isEmpty() || dia.depotBindings.isEmpty()) {
-                continue;
-            }
-            for (Map.Entry<String, List<Long>> e : dia.sidingAssignments.entrySet()) {
-                final Long depotId = dia.depotBindings.get(e.getKey());
-                if (depotId == null || depotId == 0L) continue;
-                for (Long sidingId : e.getValue()) {
-                    if (sidingId != null && sidingId != 0L) {
-                        sidingDepotIndex.put(sidingId, depotId);
-                    }
-                }
-            }
-        }
-        this.sidingIdToManagedDepotId = Collections.unmodifiableMap(sidingDepotIndex);
     }
 
     public StationRecord station(long stationId) {
@@ -124,10 +106,6 @@ public final class StationDataSnapshot {
 
     public LineService serviceForRoute(long routeId) {
         return routeId == 0L ? null : routeIdToService.get(routeId);
-    }
-
-    public Map<Long, Long> sidingIdToManagedDepotId() {
-        return sidingIdToManagedDepotId;
     }
 
     public DiagramRecord diagram(String diagramId) {
@@ -685,11 +663,11 @@ public final class StationDataSnapshot {
             for (Map.Entry<String, List<Long>> e : rec.sidingAssignments.entrySet()) {
                 final JsonArray arr = new JsonArray();
                 for (Long sid : e.getValue()) {
-                    if (sid != null && sid != 0L) arr.add(sid);
+                    arr.add(sid);
                 }
-                if (arr.size() > 0) sb.add(e.getKey(), arr);
+                sb.add(e.getKey(), arr);
             }
-            if (sb.size() > 0) o.add("sidingAssignments", sb);
+            o.add("sidingAssignments", sb);
         }
         return o;
     }
@@ -784,14 +762,16 @@ public final class StationDataSnapshot {
             for (Map.Entry<String, JsonElement> e : o.getAsJsonObject("sidingAssignments").entrySet()) {
                 if (!e.getValue().isJsonArray()) continue;
                 final List<Long> list = new ArrayList<>();
-                for (JsonElement elem : e.getValue().getAsJsonArray()) {
+                for (JsonElement se : e.getValue().getAsJsonArray()) {
                     try {
-                        final long v = elem.getAsLong();
+                        final long v = se.getAsLong();
                         if (v != 0L && !list.contains(v)) list.add(v);
                     } catch (Exception ignored) {
                     }
                 }
-                if (!list.isEmpty()) sidingAssignments.put(e.getKey().trim(), list);
+                if (!list.isEmpty()) {
+                    sidingAssignments.put(e.getKey().trim(), list);
+                }
             }
         }
 

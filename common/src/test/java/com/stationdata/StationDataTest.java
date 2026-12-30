@@ -373,33 +373,63 @@ class StationDataTest {
         final StationDataStore reloaded = new StationDataStore(tmp);
         reloaded.loadFromDisk();
         assertEquals(dia, reloaded.snapshot().diagram("dia_weekday"));
+    }
 
-        // 4. Exclusive siding allocation: incremental keep, no double-assign, reallocate on group removal
-        final Map<String, List<Long>> initial = StationMtrBridge.allocateSidings(
-                Collections.emptyMap(), new java.util.LinkedHashSet<>(List.of("k1", "k2")), List.of(10L, 20L, 30L), false
-        );
-        assertEquals(List.of(10L), initial.get("k1"));
-        assertEquals(List.of(20L), initial.get("k2"));
+    @Test
+    void sidingRebalanceKeepsUnchangedRedistributesOnChangeAndHandlesShortage(@TempDir Path tmp) throws Exception {
+        final List<Long> pool = List.of(9001L, 9002L, 9003L, 9004L);
+        final Map<String, Integer> counts = Map.of("exp", 20, "loc", 10);
 
-        // Adding k3 grabs free siding 30L without disturbing k1/k2
-        final Map<String, List<Long>> withK3 = StationMtrBridge.allocateSidings(
-                initial, new java.util.LinkedHashSet<>(List.of("k1", "k2", "k3")), List.of(10L, 20L, 30L), false
+        // Initial rebalance: 4 sidings across exp (20) & loc (10)
+        final Map<String, List<Long>> first = StationMtrBridge.rebalanceSidingAssignments(
+                Set.of("exp", "loc"), counts, pool, Collections.emptyMap()
         );
-        assertEquals(List.of(10L), withK3.get("k1"));
-        assertEquals(List.of(20L), withK3.get("k2"));
-        assertEquals(List.of(30L), withK3.get("k3"));
+        assertEquals(1, first.get("loc").size());
+        assertEquals(3, first.get("exp").size());
 
-        // Adding k4 with no spare sidings leaves k4 unassigned (never steals 10/20/30)
-        final Map<String, List<Long>> shortage = StationMtrBridge.allocateSidings(
-                withK3, new java.util.LinkedHashSet<>(List.of("k1", "k2", "k3", "k4")), List.of(10L, 20L, 30L), false
+        // Same active keys -> kept verbatim (zero rebalance)
+        final Map<String, List<Long>> unchanged = StationMtrBridge.rebalanceSidingAssignments(
+                Set.of("exp", "loc"), Map.of("exp", 99, "loc", 1), pool, first
         );
-        assertNull(shortage.get("k4"));
+        assertEquals(first, unchanged);
 
-        // Removing k2 triggers clean reallocation across k1 & k3 using all 3 sidings
-        final Map<String, List<Long>> rebalanced = StationMtrBridge.allocateSidings(
-                withK3, new java.util.LinkedHashSet<>(List.of("k1", "k3")), List.of(10L, 20L, 30L), true
+        // Adding a new key triggers full rebalance with no duplicate siding IDs
+        final Map<String, List<Long>> added = StationMtrBridge.rebalanceSidingAssignments(
+                Set.of("exp", "loc", "rap"), Map.of("exp", 20, "loc", 10, "rap", 15), pool, first
         );
-        assertEquals(2, rebalanced.get("k1").size());
-        assertEquals(1, rebalanced.get("k3").size());
+        assertEquals(3, added.size());
+        assertTrue(added.get("exp").size() >= 1);
+        assertTrue(added.get("loc").size() >= 1);
+        assertTrue(added.get("rap").size() >= 1);
+        final java.util.Set<Long> unique = new java.util.HashSet<>();
+        for (List<Long> list : added.values()) {
+            for (Long sid : list) {
+                assertTrue(unique.add(sid), "Siding must never be assigned to two groups");
+            }
+        }
+        assertEquals(4, unique.size());
+
+        // Shortage: only 2 sidings for 3 groups -> highest traffic gets them, lowest left unassigned
+        final Map<String, List<Long>> shortage = StationMtrBridge.rebalanceSidingAssignments(
+                Set.of("exp", "loc", "rap"), Map.of("exp", 20, "rap", 15, "loc", 5),
+                List.of(9001L, 9002L), added
+        );
+        assertEquals(2, shortage.size());
+        assertTrue(shortage.containsKey("exp"));
+        assertTrue(shortage.containsKey("rap"));
+        assertFalse(shortage.containsKey("loc"));
+
+        // JSON persistence round-trip for sidingAssignments
+        final StationDataStore store = new StationDataStore(tmp);
+        store.loadFromDisk();
+        final DiagramRecord dia = new DiagramRecord(
+                "dia_siding", "line_jy", "平日ダイヤ", true, 777L,
+                Collections.emptyList(), Collections.emptyList(),
+                Map.of("exp", 5001L), Map.of("exp", 6001L), added
+        );
+        store.replaceDiagram(dia);
+        final StationDataStore reloaded = new StationDataStore(tmp);
+        reloaded.loadFromDisk();
+        assertEquals(added, reloaded.snapshot().diagram("dia_siding").sidingAssignments);
     }
 }

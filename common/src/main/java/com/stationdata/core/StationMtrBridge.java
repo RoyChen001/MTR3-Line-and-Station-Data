@@ -544,39 +544,6 @@ public final class StationMtrBridge {
             final boolean inheritCorners = sourceDepot != null && AreaBase.nonNullCorners(sourceDepot);
             boolean anyChanged = false;
 
-            // Prune bindings for dispatchKeys that were removed from this diagram
-            final Set<String> activeKeys = groups.keySet();
-            final boolean anyGroupRemoved = nextDepotBindings.keySet().removeIf(k -> !activeKeys.contains(k));
-            nextRouteBindings.keySet().removeIf(k -> !activeKeys.contains(k));
-
-            // Collect sidings physically inside the source depot (if configured) and allocate exclusively
-            final Map<String, List<Long>> nextSidingAssignments;
-            if (inheritCorners) {
-                final List<Siding> pool = new ArrayList<>();
-                for (Siding s : rd.sidings) {
-                    if (s == null) continue;
-                    final net.minecraft.core.BlockPos mid = s.getMidPos();
-                    if (s.isTransportMode(mode) && sourceDepot.inArea(mid.getX(), mid.getZ())) {
-                        pool.add(s);
-                    }
-                }
-                pool.sort(java.util.Comparator.comparingDouble(Siding::getRailLength).reversed()
-                        .thenComparingLong(s -> s.id));
-                final List<Long> poolIds = new ArrayList<>(pool.size());
-                for (Siding s : pool) poolIds.add(s.id);
-                nextSidingAssignments = allocateSidings(diagram.sidingAssignments, activeKeys, poolIds, anyGroupRemoved);
-                if (activeKeys.size() > poolIds.size()) {
-                    StationDataMod.LOGGER.warn(
-                            "[StationData] Diagram '{}' has {} dispatch group(s) but source depot {} only has {} siding(s); {} group(s) remain unassigned.",
-                            diagram.displayLabel(), activeKeys.size(), sourceDepot.id, poolIds.size(),
-                            activeKeys.size() - poolIds.size()
-                    );
-                }
-            } else {
-                nextSidingAssignments = new java.util.LinkedHashMap<>(diagram.sidingAssignments);
-                nextSidingAssignments.keySet().removeIf(k -> !activeKeys.contains(k));
-            }
-
             for (Map.Entry<String, List<DiagramTrip>> entry : groups.entrySet()) {
                 final String dispatchKey = entry.getKey();
                 final List<DiagramTrip> groupTrips = entry.getValue();
@@ -666,7 +633,38 @@ public final class StationMtrBridge {
                 anyChanged = true;
             }
 
-            if (anyChanged) {
+            // Clean up obsolete bindings for removed dispatchKeys
+            nextRouteBindings.keySet().retainAll(groups.keySet());
+            nextDepotBindings.keySet().retainAll(groups.keySet());
+
+            // Collect physical sidings belonging to sourceDepot and rebalance only when dispatchKeys changed
+            Map<String, List<Long>> nextSidingAssignments = diagram.sidingAssignments;
+            if (inheritCorners) {
+                final List<Long> poolSidings = new ArrayList<>();
+                for (Siding s : rd.sidings) {
+                    if (s == null || s.id == 0L || !s.isTransportMode(mode)) continue;
+                    final net.minecraft.core.BlockPos mid = s.getMidPos();
+                    if (sourceDepot.inArea(mid.getX(), mid.getZ())) {
+                        poolSidings.add(s.id);
+                    }
+                }
+                Collections.sort(poolSidings);
+                final Map<String, Integer> tripCounts = new java.util.LinkedHashMap<>();
+                for (Map.Entry<String, List<DiagramTrip>> e : groups.entrySet()) {
+                    tripCounts.put(e.getKey(), e.getValue().size());
+                }
+                nextSidingAssignments = rebalanceSidingAssignments(
+                        groups.keySet(), tripCounts, poolSidings, diagram.sidingAssignments
+                );
+                if (poolSidings.size() < groups.size()) {
+                    StationDataMod.LOGGER.warn(
+                            "[StationData] Diagram '{}' siding shortage: {} dispatch group(s) but only {} siding(s) in depot {}",
+                            diagram.displayLabel(), groups.size(), poolSidings.size(), sourceDepot.id
+                    );
+                }
+            }
+
+            if (anyChanged || !nextSidingAssignments.equals(diagram.sidingAssignments)) {
                 rd.setDirty();
                 rd.dataCache.sync();
             }
@@ -677,94 +675,167 @@ public final class StationMtrBridge {
     }
 
     /**
-     * Pure-Java exclusive siding allocator (unit-testable).
+     * Pure deterministic siding allocation helper:
      * <ul>
-     *   <li>If {@code forceReallocate} is true (e.g. a group was removed), reallocates all active keys
-     *       evenly across {@code availableSidingIds} (1 unique siding per key first, then remaining
-     *       spare sidings round-robin).</li>
-     *   <li>Otherwise keeps existing valid assignments intact and only assigns free sidings to new keys.</li>
-     *   <li>Never assigns the same siding to two different dispatch keys.</li>
+     *   <li>If {@code activeKeys} matches {@code previous.keySet()} and every assigned siding is still
+     *       present in {@code poolSidings} with no duplicates, keeps {@code previous} unchanged.</li>
+     *   <li>Otherwise rebalances all sidings: guarantees 1 siding per group first (ordered by trip count
+     *       descending), then distributes surplus sidings proportionally to trip count.</li>
+     *   <li>If {@code poolSidings.size() < activeKeys.size()}, assigns only to highest-traffic groups
+     *       and leaves lower-traffic groups unassigned (never steals another group's siding).</li>
      * </ul>
      */
-    public static Map<String, List<Long>> allocateSidings(Map<String, List<Long>> currentAssignments,
-                                                          Set<String> activeKeys,
-                                                          List<Long> availableSidingIds,
-                                                          boolean forceReallocate) {
-        final Map<String, List<Long>> result = new java.util.LinkedHashMap<>();
-        if (activeKeys == null || activeKeys.isEmpty() || availableSidingIds == null || availableSidingIds.isEmpty()) {
-            return result;
+    public static Map<String, List<Long>> rebalanceSidingAssignments(Set<String> activeKeys,
+                                                                     Map<String, Integer> tripCounts,
+                                                                     List<Long> poolSidings,
+                                                                     Map<String, List<Long>> previous) {
+        if (activeKeys == null || activeKeys.isEmpty() || poolSidings == null || poolSidings.isEmpty()) {
+            return Collections.emptyMap();
         }
-        final Set<Long> poolSet = new LinkedHashSet<>(availableSidingIds);
-        final List<Long> poolList = new ArrayList<>(poolSet);
-
-        if (!forceReallocate && currentAssignments != null && !currentAssignments.isEmpty()) {
-            final Set<Long> used = new HashSet<>();
-            for (String key : activeKeys) {
-                final List<Long> existing = currentAssignments.get(key);
-                if (existing == null || existing.isEmpty()) continue;
-                final List<Long> kept = new ArrayList<>();
-                for (Long sid : existing) {
-                    if (sid != null && sid != 0L && poolSet.contains(sid) && used.add(sid)) {
-                        kept.add(sid);
+        final Set<Long> poolSet = new LinkedHashSet<>(poolSidings);
+        if (previous != null && previous.keySet().equals(activeKeys)) {
+            final Set<Long> seen = new HashSet<>();
+            boolean allValid = true;
+            for (List<Long> assigned : previous.values()) {
+                if (assigned == null || assigned.isEmpty()) {
+                    allValid = false;
+                    break;
+                }
+                for (Long sid : assigned) {
+                    if (sid == null || !poolSet.contains(sid) || !seen.add(sid)) {
+                        allValid = false;
+                        break;
                     }
                 }
-                if (!kept.isEmpty()) {
-                    result.put(key, kept);
-                }
+                if (!allValid) break;
             }
-            final List<Long> free = new ArrayList<>();
-            for (Long sid : poolList) {
-                if (!used.contains(sid)) free.add(sid);
+            if (allValid) {
+                return previous;
             }
-            int freeIdx = 0;
-            for (String key : activeKeys) {
-                if (!result.containsKey(key) && freeIdx < free.size()) {
-                    result.put(key, List.of(free.get(freeIdx++)));
-                }
-            }
-            return result;
         }
 
-        // Clean full reallocation: 1 unique siding per key first, then distribute spares round-robin
-        final List<String> keyOrder = new ArrayList<>(activeKeys);
-        final Map<String, List<Long>> temp = new java.util.LinkedHashMap<>();
-        int assigned = 0;
-        for (int i = 0; i < keyOrder.size() && assigned < poolList.size(); i++) {
-            final List<Long> one = new ArrayList<>();
-            one.add(poolList.get(assigned++));
-            temp.put(keyOrder.get(i), one);
+        final List<String> orderedKeys = new ArrayList<>(activeKeys);
+        orderedKeys.sort((a, b) -> {
+            final int ca = tripCounts != null ? tripCounts.getOrDefault(a, 0) : 0;
+            final int cb = tripCounts != null ? tripCounts.getOrDefault(b, 0) : 0;
+            final int cmp = Integer.compare(cb, ca);
+            return cmp != 0 ? cmp : a.compareTo(b);
+        });
+
+        final List<Long> pool = new ArrayList<>(poolSet);
+        final Map<String, List<Long>> result = new java.util.LinkedHashMap<>();
+        int cursor = 0;
+
+        // Pass 1: give 1 exclusive siding to as many groups as possible (highest traffic first)
+        for (String key : orderedKeys) {
+            if (cursor >= pool.size()) {
+                break;
+            }
+            final List<Long> list = new ArrayList<>();
+            list.add(pool.get(cursor++));
+            result.put(key, list);
         }
-        int rr = 0;
-        while (assigned < poolList.size() && !temp.isEmpty()) {
-            final String targetKey = keyOrder.get(rr % temp.size());
-            temp.get(targetKey).add(poolList.get(assigned++));
-            rr++;
+
+        // Pass 2: distribute surplus sidings to groups proportionally by trip count
+        while (cursor < pool.size() && !result.isEmpty()) {
+            String bestKey = null;
+            double bestRatio = Double.MAX_VALUE;
+            for (String key : orderedKeys) {
+                final List<Long> assigned = result.get(key);
+                if (assigned == null) continue;
+                final int weight = Math.max(1, tripCounts != null ? tripCounts.getOrDefault(key, 1) : 1);
+                final double ratio = (double) assigned.size() / (double) weight;
+                if (ratio < bestRatio) {
+                    bestRatio = ratio;
+                    bestKey = key;
+                }
+            }
+            if (bestKey == null) break;
+            result.get(bestKey).add(pool.get(cursor++));
         }
-        for (Map.Entry<String, List<Long>> e : temp.entrySet()) {
-            result.put(e.getKey(), Collections.unmodifiableList(e.getValue()));
+
+        final Map<String, List<Long>> frozen = new java.util.LinkedHashMap<>();
+        for (Map.Entry<String, List<Long>> e : result.entrySet()) {
+            frozen.put(e.getKey(), Collections.unmodifiableList(e.getValue()));
         }
-        return result;
+        return Collections.unmodifiableMap(frozen);
     }
 
     /**
-     * Called from {@code MixinDataCache} on {@code DataCache.sync()} tail BEFORE station sync.
-     * Overrides {@code cache.sidingIdToDepot} using explicit exclusive {@code sidingAssignments}
-     * from active diagrams so overlapping managed depots never steal each other's sidings.
+     * Overrides MTR {@link DataCache#sidingIdToDepot} entries using active diagrams' explicit
+     * {@code sidingAssignments} so overlapping managed depots never steal sidings from each other.
      */
-    public static void applySidingAssignments(DataCache cache) {
+    public static void applySidingAssignmentsToCache(DataCache cache) {
         if (cache == null) {
             return;
         }
-        final Map<Long, Long> overrides = StationDataRuntime.readSnapshot().sidingIdToManagedDepotId();
-        if (overrides.isEmpty()) {
+        final StationDataSnapshot snap = StationDataRuntime.readSnapshot();
+        if (snap == null || snap.diagrams.isEmpty()) {
             return;
         }
-        for (Map.Entry<Long, Long> e : overrides.entrySet()) {
-            final Depot managedDepot = cache.depotIdMap.get(e.getValue());
-            if (managedDepot != null) {
-                cache.sidingIdToDepot.put(e.getKey(), managedDepot);
+        for (DiagramRecord dia : snap.diagrams.values()) {
+            if (!dia.active || dia.sidingAssignments.isEmpty()) continue;
+            for (Map.Entry<String, List<Long>> e : dia.sidingAssignments.entrySet()) {
+                final Long depotId = dia.depotBindings.get(e.getKey());
+                if (depotId == null || depotId == 0L) continue;
+                final Depot managed = cache.depotIdMap.get(depotId);
+                if (managed == null) continue;
+                for (Long sidingId : e.getValue()) {
+                    if (sidingId != null && sidingId != 0L) {
+                        cache.sidingIdToDepot.put(sidingId, managed);
+                    }
+                }
             }
         }
+    }
+
+    /** Returns false only when {@code depotId} is managed by an active diagram and does not own {@code sidingId}. */
+    public static boolean isSidingAllowedForDepot(long depotId, long sidingId) {
+        final StationDataSnapshot snap = StationDataRuntime.readSnapshot();
+        if (snap == null || snap.diagrams.isEmpty()) {
+            return true;
+        }
+        for (DiagramRecord dia : snap.diagrams.values()) {
+            if (!dia.active || dia.sidingAssignments.isEmpty()) continue;
+            for (Map.Entry<String, Long> e : dia.depotBindings.entrySet()) {
+                if (e.getValue() != null && e.getValue() == depotId) {
+                    final List<Long> allowed = dia.sidingAssignments.get(e.getKey());
+                    return allowed != null && allowed.contains(sidingId);
+                }
+            }
+        }
+        return true;
+    }
+
+    /** Filters the siding set for {@code Depot.generateMainRoute} when {@code depotId} is managed by an active diagram. */
+    public static Set<Siding> filterSidingsForDepot(long depotId, Set<Siding> sidings) {
+        if (sidings == null || sidings.isEmpty()) {
+            return sidings;
+        }
+        final StationDataSnapshot snap = StationDataRuntime.readSnapshot();
+        if (snap == null || snap.diagrams.isEmpty()) {
+            return sidings;
+        }
+        for (DiagramRecord dia : snap.diagrams.values()) {
+            if (!dia.active || dia.sidingAssignments.isEmpty()) continue;
+            for (Map.Entry<String, Long> e : dia.depotBindings.entrySet()) {
+                if (e.getValue() != null && e.getValue() == depotId) {
+                    final List<Long> allowedList = dia.sidingAssignments.get(e.getKey());
+                    if (allowedList == null || allowedList.isEmpty()) {
+                        return Collections.emptySet();
+                    }
+                    final Set<Long> allowed = new HashSet<>(allowedList);
+                    final Set<Siding> filtered = new LinkedHashSet<>();
+                    for (Siding s : sidings) {
+                        if (s != null && allowed.contains(s.id)) {
+                            filtered.add(s);
+                        }
+                    }
+                    return filtered;
+                }
+            }
+        }
+        return sidings;
     }
 
     /**
