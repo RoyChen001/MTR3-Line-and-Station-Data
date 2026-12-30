@@ -136,6 +136,10 @@ public final class StationRecord {
         return new StationRecord(stationId, newDim, names, connectedStationIds, areas, numberings);
     }
 
+    public StationRecord withConnectedStationIds(List<Long> newConnected) {
+        return new StationRecord(stationId, dimension, names, newConnected, areas, numberings);
+    }
+
     @Override
     public boolean equals(Object o) {
         if (this == o) return true;

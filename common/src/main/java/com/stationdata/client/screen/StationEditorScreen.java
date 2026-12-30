@@ -22,7 +22,9 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.util.Tuple;
 
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 
 /**
  * Unified Station Editor replacing MTR's {@link EditStationScreen}.
@@ -90,7 +92,7 @@ public final class StationEditorScreen extends Screen {
     private String valZh;
     private String valKo;
     private String valRuby;
-    private String valConnectedIds;
+    private final Set<Long> editConnectedIds = new LinkedHashSet<>();
     private String valColorHex;
     private String valZone;
     private final String dimension;
@@ -115,7 +117,9 @@ public final class StationEditorScreen extends Screen {
         this.valZh = names.zh;
         this.valKo = names.ko;
         this.valRuby = names.ruby;
-        this.valConnectedIds = existing != null ? formatLongList(existing.connectedStationIds) : "";
+        if (existing != null) {
+            this.editConnectedIds.addAll(existing.connectedStationIds);
+        }
         this.valColorHex = String.format("#%06X", station.color & 0xFFFFFF);
         this.valZone = String.valueOf(station.zone);
 
@@ -198,8 +202,23 @@ public final class StationEditorScreen extends Screen {
         addBox(left + halfW + colGap + labelW, y0 + 26, fieldW, valKo, s -> valKo = s);
 
         addBox(left + labelW, y0 + 52, fieldW, valRuby, s -> valRuby = s);
-        final EditBox connBox = addBox(left + halfW + colGap + labelW, y0 + 52, fieldW, valConnectedIds, s -> valConnectedIds = s);
-        connBox.setHint(Component.literal("ID,ID..."));
+        final int mapBtnW = 36;
+        final int listBtnW = Math.max(48, fieldW - mapBtnW - 2);
+        final int connX = left + halfW + colGap + labelW;
+        final String connLabel = Component.translatable("gui.stationdata.connect.open").getString()
+                + " (" + editConnectedIds.size() + ")";
+        addRenderableWidget(Button.builder(Component.literal(clipByWidth(connLabel, listBtnW - 6)), b ->
+                Minecraft.getInstance().setScreen(new StationConnectScreen(
+                        this, station, parseCurrentAreasSafe(), editConnectedIds, updated -> {
+                    editConnectedIds.clear();
+                    editConnectedIds.addAll(updated);
+                }))).bounds(connX, y0 + 52, listBtnW, 18).build());
+        addRenderableWidget(Button.builder(Component.translatable("gui.stationdata.map.row_pick"), b ->
+                Minecraft.getInstance().setScreen(new StationConnectMapScreen(
+                        this, station, parseCurrentAreasSafe(), editConnectedIds, updated -> {
+                    editConnectedIds.clear();
+                    editConnectedIds.addAll(updated);
+                }))).bounds(connX + listBtnW + 2, y0 + 52, mapBtnW, 18).build());
 
         addBox(left + labelW, y0 + 78, fieldW - 26, valColorHex, s -> valColorHex = s);
         addBox(left + halfW + colGap + labelW, y0 + 78, fieldW, valZone, s -> valZone = s);
@@ -520,7 +539,7 @@ public final class StationEditorScreen extends Screen {
             }
         }
 
-        final List<Long> connected = parseLongList(valConnectedIds);
+        final List<Long> connected = new ArrayList<>(editConnectedIds);
         final int parsedColor = parseHexColor(valColorHex, station.color);
         int parsedZone = station.zone;
         try {
@@ -553,6 +572,23 @@ public final class StationEditorScreen extends Screen {
         onClose();
     }
 
+    private List<StationArea> parseCurrentAreasSafe() {
+        final List<StationArea> out = new ArrayList<>(editAreas.size());
+        for (MutableArea ma : editAreas) {
+            try {
+                final int x1 = Integer.parseInt(ma.x1.trim());
+                final int y1 = parseIntOrDefault(ma.y1, StationArea.DEFAULT_MIN_Y);
+                final int z1 = Integer.parseInt(ma.z1.trim());
+                final int x2 = Integer.parseInt(ma.x2.trim());
+                final int y2 = parseIntOrDefault(ma.y2, StationArea.DEFAULT_MAX_Y);
+                final int z2 = Integer.parseInt(ma.z2.trim());
+                out.add(new StationArea(x1, y1, z1, x2, y2, z2));
+            } catch (NumberFormatException ignored) {
+            }
+        }
+        return out;
+    }
+
     private static int parseIntOrDefault(String raw, int fallback) {
         if (raw == null || raw.isBlank()) return fallback;
         try {
@@ -560,30 +596,6 @@ public final class StationEditorScreen extends Screen {
         } catch (NumberFormatException e) {
             return fallback;
         }
-    }
-
-    private static List<Long> parseLongList(String raw) {
-        final List<Long> out = new ArrayList<>();
-        if (raw == null || raw.isBlank()) return out;
-        for (String part : raw.replace('，', ',').split("[,\\s]+")) {
-            if (part.isBlank()) continue;
-            try {
-                final long v = Long.parseLong(part.trim());
-                if (v != 0L) out.add(v);
-            } catch (NumberFormatException ignored) {
-            }
-        }
-        return out;
-    }
-
-    private static String formatLongList(List<Long> ids) {
-        if (ids == null || ids.isEmpty()) return "";
-        final StringBuilder sb = new StringBuilder();
-        for (int i = 0; i < ids.size(); i++) {
-            if (i > 0) sb.append(",");
-            sb.append(ids.get(i));
-        }
-        return sb.toString();
     }
 
     private static String normalizeShape(String raw) {
@@ -630,7 +642,7 @@ public final class StationEditorScreen extends Screen {
             g.drawString(this.font, "中文 (zh)", left, contentTop + 31, 0xDDDDDD);
             g.drawString(this.font, "韩文 (ko)", left + halfW + colGap, contentTop + 31, 0xDDDDDD);
             g.drawString(this.font, "假名 (ruby)", left, contentTop + 57, 0xDDDDDD);
-            g.drawString(this.font, "关联换乘ID", left + halfW + colGap, contentTop + 57, 0xDDDDDD);
+            g.drawString(this.font, "换乘车站", left + halfW + colGap, contentTop + 57, 0xDDDDDD);
             g.drawString(this.font, "颜色 (#Hex)", left, contentTop + 83, 0xDDDDDD);
             g.drawString(this.font, "计费区 Zone", left + halfW + colGap, contentTop + 83, 0xDDDDDD);
 

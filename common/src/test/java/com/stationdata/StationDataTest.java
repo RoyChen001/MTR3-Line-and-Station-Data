@@ -254,4 +254,38 @@ class StationDataTest {
         assertNull(reloaded.snapshot().lineForRoute(101L));
         assertNull(reloaded.snapshot().serviceForRoute(101L));
     }
+
+    @Test
+    void bidirectionalInterchangeLinksSyncAndCleanOnDelete(@TempDir Path tmp) throws Exception {
+        final StationDataStore store = new StationDataStore(tmp);
+        store.loadFromDisk();
+
+        final StationRecord a = new StationRecord(
+                101L, "minecraft:overworld",
+                new LocalizedNames("渋谷", "Shibuya", "", "", ""),
+                Collections.emptyList(), List.of(new StationArea(0, 0, 10, 10)), Collections.emptyList()
+        );
+        final StationRecord b = new StationRecord(
+                102L, "minecraft:overworld",
+                new LocalizedNames("渋谷(地铁)", "Shibuya Metro", "", "", ""),
+                Collections.emptyList(), List.of(new StationArea(10, 0, 20, 10)), Collections.emptyList()
+        );
+        store.upsertStation(a);
+        store.upsertStation(b);
+
+        // Linking B from A automatically adds A to B
+        store.upsertStationWithBidirectionalLinks(a.withConnectedStationIds(List.of(102L)));
+        assertEquals(List.of(102L), store.snapshot().station(101L).connectedStationIds);
+        assertEquals(List.of(101L), store.snapshot().station(102L).connectedStationIds);
+
+        // Removing B from A automatically removes A from B
+        store.upsertStationWithBidirectionalLinks(a.withConnectedStationIds(Collections.emptyList()));
+        assertTrue(store.snapshot().station(101L).connectedStationIds.isEmpty());
+        assertTrue(store.snapshot().station(102L).connectedStationIds.isEmpty());
+
+        // Re-link and delete B -> dangling link removed from A
+        store.upsertStationWithBidirectionalLinks(a.withConnectedStationIds(List.of(102L)));
+        assertTrue(store.removeStation(102L));
+        assertTrue(store.snapshot().station(101L).connectedStationIds.isEmpty());
+    }
 }

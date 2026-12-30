@@ -57,5 +57,9 @@
   "gui.stationdata.line.svc.edit_stops": "停車駅を編集",
   "gui.stationdata.line.svc.stops_title": "停車駅設定",
   "gui.stationdata.line.svc.empty_hint": "「+種別」で種別を作成し、停車駅を選んで MTR に同期します",
-  "gui.stationdata.line.svc.need_stops": "先に「停車駅順」タブでホームを追加してください"
+  "gui.stationdata.line.svc.need_stops": "先に「停車駅順」タブでホームを追加してください",
+  "gui.stationdata.connect.open": "乗換駅選択",
+  "gui.stationdata.connect.title": "乗換駅を選択",
+  "gui.stationdata.connect.map_pick": "地図選択",
+  "gui.stationdata.connect.map_title": "地図から乗換駅を選択"
 }

@@ -225,7 +225,7 @@ public final class StationDataNetwork {
                         ? parsed.withDimension(level.dimension().location().toString())
                         : parsed;
 
-                final StationDataSnapshot next = store.upsertStation(withDim);
+                final StationDataSnapshot next = store.upsertStationWithBidirectionalLinks(withDim);
                 StationDataRuntime.updateServerSnapshot(next);
                 StationMtrBridge.applyStationToMtr(server, level, withDim, color, zone, true);
                 broadcastSnapshot(server, next);

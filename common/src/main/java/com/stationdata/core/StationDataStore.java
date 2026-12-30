@@ -218,6 +218,9 @@ public final class StationDataStore {
             stations.remove(id);
             removed++;
         }
+        if (!toRemove.isEmpty()) {
+            removeDanglingConnections(toRemove);
+        }
 
         final boolean changed = (added > 0 || updated > 0 || removed > 0);
         if (changed) {
@@ -263,15 +266,79 @@ public final class StationDataStore {
     }
 
     /**
+     * Upserts a station record and automatically keeps {@code connectedStationIds} symmetric:
+     * adding B to A also adds A to B; removing B from A also removes A from B.
+     */
+    public synchronized StationDataSnapshot upsertStationWithBidirectionalLinks(StationRecord record) throws IOException {
+        Objects.requireNonNull(record, "record");
+        final StationRecord previous = stations.get(record.stationId);
+        final Set<Long> oldLinks = previous != null ? new LinkedHashSet<>(previous.connectedStationIds) : Collections.emptySet();
+        final Set<Long> newLinks = new LinkedHashSet<>(record.connectedStationIds);
+
+        stations.put(record.stationId, record);
+
+        // Added links: ensure target station also links back to record.stationId
+        for (Long targetId : newLinks) {
+            if (!oldLinks.contains(targetId)) {
+                final StationRecord target = stations.get(targetId);
+                if (target != null && !target.connectedStationIds.contains(record.stationId)) {
+                    final List<Long> nextConn = new ArrayList<>(target.connectedStationIds);
+                    nextConn.add(record.stationId);
+                    stations.put(targetId, target.withConnectedStationIds(nextConn));
+                }
+            }
+        }
+
+        // Removed links: remove record.stationId from former target stations
+        for (Long formerId : oldLinks) {
+            if (!newLinks.contains(formerId)) {
+                final StationRecord target = stations.get(formerId);
+                if (target != null && target.connectedStationIds.contains(record.stationId)) {
+                    final List<Long> nextConn = new ArrayList<>(target.connectedStationIds);
+                    nextConn.remove(record.stationId);
+                    stations.put(formerId, target.withConnectedStationIds(nextConn));
+                }
+            }
+        }
+
+        rebuildSnapshot();
+        writeStationsFile();
+        return snapshot;
+    }
+
+    /**
      * Removes a station record immediately when deleted in MTR.
      */
     public synchronized boolean removeStation(long stationId) throws IOException {
         if (stations.remove(stationId) != null) {
+            removeDanglingConnections(Set.of(stationId));
             rebuildSnapshot();
             writeStationsFile();
             return true;
         }
         return false;
+    }
+
+    private void removeDanglingConnections(Set<Long> deletedStationIds) {
+        if (deletedStationIds == null || deletedStationIds.isEmpty()) {
+            return;
+        }
+        for (Map.Entry<Long, StationRecord> entry : new ArrayList<>(stations.entrySet())) {
+            final StationRecord rec = entry.getValue();
+            if (rec.connectedStationIds.isEmpty()) continue;
+            boolean dirty = false;
+            final List<Long> filtered = new ArrayList<>(rec.connectedStationIds.size());
+            for (Long cid : rec.connectedStationIds) {
+                if (deletedStationIds.contains(cid)) {
+                    dirty = true;
+                } else {
+                    filtered.add(cid);
+                }
+            }
+            if (dirty) {
+                stations.put(entry.getKey(), rec.withConnectedStationIds(filtered));
+            }
+        }
     }
 
     public synchronized StationDataSnapshot upsertLine(LineRecord line) throws IOException {
