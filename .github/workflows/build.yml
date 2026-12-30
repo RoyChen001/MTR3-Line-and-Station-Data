@@ -6,6 +6,11 @@ on:
   pull_request:
     branches: [ main ]
   workflow_dispatch:
+    inputs:
+      release_version:
+        description: 'Official release version (e.g. 0.2.0). Leave empty for beta build.'
+        required: false
+        type: string
 
 jobs:
   build:
@@ -27,23 +32,32 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Compute version (MAJOR.MINOR.PATCH-beta.yyMMdd-NN)
+      - name: Compute version
         id: ver
         run: |
-          BASE=$(grep -E '^mod_version=' gradle.properties | head -n1 | cut -d'=' -f2 | tr -d '[:space:]')
-          DATE=$(TZ=Asia/Shanghai date +%y%m%d)
-          PREFIX="${BASE}-beta.${DATE}-"
-          git fetch --tags --quiet
-          MAX=$(git tag -l "${PREFIX}*" | sed "s/^${PREFIX}//" | grep -E '^[0-9]+$' | sort -n | tail -n1 || true)
-          if [ -z "$MAX" ]; then
-            NEXT="01"
+          RELEASE_VER="${{ github.event.inputs.release_version }}"
+          if [ -n "$RELEASE_VER" ]; then
+            echo "version=${RELEASE_VER}" >> "$GITHUB_OUTPUT"
+            echo "is_release=true" >> "$GITHUB_OUTPUT"
+            echo "Computed official release version: ${RELEASE_VER}"
+            echo "### Built release version: \`${RELEASE_VER}\`" >> "$GITHUB_STEP_SUMMARY"
           else
-            NEXT=$(printf "%02d" $((10#$MAX + 1)))
+            BASE=$(grep -E '^mod_version=' gradle.properties | head -n1 | cut -d'=' -f2 | tr -d '[:space:]')
+            DATE=$(TZ=Asia/Shanghai date +%y%m%d)
+            PREFIX="${BASE}-beta.${DATE}-"
+            git fetch --tags --quiet
+            MAX=$(git tag -l "${PREFIX}*" | sed "s/^${PREFIX}//" | grep -E '^[0-9]+$' | sort -n | tail -n1 || true)
+            if [ -z "$MAX" ]; then
+              NEXT="01"
+            else
+              NEXT=$(printf "%02d" $((10#$MAX + 1)))
+            fi
+            VERSION="${PREFIX}${NEXT}"
+            echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+            echo "is_release=false" >> "$GITHUB_OUTPUT"
+            echo "Computed beta version: ${VERSION}"
+            echo "### Built beta version: \`${VERSION}\`" >> "$GITHUB_STEP_SUMMARY"
           fi
-          VERSION="${PREFIX}${NEXT}"
-          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
-          echo "Computed beta version: ${VERSION}"
-          echo "### Built beta version: \`${VERSION}\`" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Make Gradle wrapper executable
         run: chmod +x gradlew
@@ -63,9 +77,18 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           VER="${{ steps.ver.outputs.version }}"
+          IS_REL="${{ steps.ver.outputs.is_release }}"
           JAR=$(ls build/MTR3-Line-and-Station-Data-*.jar | head -n1)
-          gh release create "$VER" "$JAR" \
-            --target "$GITHUB_SHA" \
-            --title "MTR3-Line-and-Station-Data ${VER}" \
-            --prerelease \
-            --generate-notes
+          if [ "$IS_REL" = "true" ]; then
+            gh release create "$VER" "$JAR" \
+              --target "$GITHUB_SHA" \
+              --title "MTR3-Line-and-Station-Data ${VER}" \
+              --latest \
+              --generate-notes
+          else
+            gh release create "$VER" "$JAR" \
+              --target "$GITHUB_SHA" \
+              --title "MTR3-Line-and-Station-Data ${VER}" \
+              --prerelease \
+              --generate-notes
+          fi
