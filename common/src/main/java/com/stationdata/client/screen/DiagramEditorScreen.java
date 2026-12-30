@@ -382,47 +382,48 @@ public final class DiagramEditorScreen extends Screen {
         final int panelW = this.width - margin * 2;
         final int topY = 6;
 
-        // Top bar: Line selector + Diagram selector + New diagram + Tabs + Save + Back
+        // Top bar: Line selector screen + Diagram selector screen + Save + Back
         int x = margin;
         final LineRecord line = currentLine();
         final String lineLabel = line != null ? line.displayLabel() : Component.translatable("gui.stationdata.label.unselected_line").getString();
-        addRenderableWidget(Button.builder(Component.literal(clipByWidth(lineLabel, 88)), b -> {
-            if (availableLines.size() > 1) {
-                int idx = 0;
-                for (int i = 0; i < availableLines.size(); i++) {
-                    if (availableLines.get(i).lineId.equals(selectedLineId)) {
-                        idx = (i + 1) % availableLines.size();
-                        break;
-                    }
-                }
-                loadLineDiagram(availableLines.get(idx).lineId, "");
-                init();
-            }
-        }).bounds(x, topY, 96, 18).build());
-        x += 100;
+        addRenderableWidget(Button.builder(Component.literal(clipByWidth(lineLabel, 96)), b ->
+                Minecraft.getInstance().setScreen(new DiagramLineSelectScreen(
+                        this,
+                        availableLines,
+                        selectedLineId,
+                        chosenLineId -> loadLineDiagram(chosenLineId, "")
+                ))
+        ).bounds(x, topY, 104, 18).build());
+        x += 108;
 
         final String diaLabel = diagramName.isEmpty() ? selectedDiagramId : diagramName;
-        addRenderableWidget(Button.builder(Component.literal(clipByWidth(diaLabel, 68)), b -> {
+        addRenderableWidget(Button.builder(Component.literal(clipByWidth(diaLabel, 82)), b -> {
             final List<DiagramRecord> list = diagramsForSelectedLine();
-            if (list.size() > 1) {
-                int idx = 0;
-                for (int i = 0; i < list.size(); i++) {
-                    if (list.get(i).diagramId.equals(selectedDiagramId)) {
-                        idx = (i + 1) % list.size();
-                        break;
+            final String curLineLabel = line != null ? line.displayLabel() : "";
+            Minecraft.getInstance().setScreen(new DiagramSelectScreen(
+                    this,
+                    curLineLabel,
+                    list,
+                    selectedDiagramId,
+                    chosenDiaId -> {
+                        final DiagramRecord target = workingDiagrams.get(chosenDiaId);
+                        if (target != null) {
+                            loadDiagramIntoForm(target);
+                        }
+                    },
+                    () -> {
+                        final int n = diagramsForSelectedLine().size() + 1;
+                        startNewDiagram(Component.translatable("gui.stationdata.diagram.default_name").getString() + " " + n);
+                    },
+                    deletedDiaId -> {
+                        workingDiagrams.remove(deletedDiaId);
+                        StationDataNetwork.sendDeleteDiagramC2S(deletedDiaId);
+                        if (deletedDiaId.equals(selectedDiagramId)) {
+                            loadLineDiagram(selectedLineId, "");
+                        }
                     }
-                }
-                loadDiagramIntoForm(list.get(idx));
-                init();
-            }
-        }).bounds(x, topY, 76, 18).build());
-        x += 78;
-
-        addRenderableWidget(Button.builder(Component.literal("+"), b -> {
-            final int n = diagramsForSelectedLine().size() + 1;
-            startNewDiagram(Component.translatable("gui.stationdata.diagram.default_name").getString() + " " + n);
-            init();
-        }).bounds(x, topY, 18, 18).build());
+            ));
+        }).bounds(x, topY, 90, 18).build());
         x += 24;
 
         // Right anchored Save & Back

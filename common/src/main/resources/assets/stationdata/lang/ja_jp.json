@@ -164,5 +164,13 @@
   "gui.stationdata.diagram.pat.expand_all": "すべて展開",
   "gui.stationdata.diagram.pat.expanded": "%s 本を自動展開しました (計 %s 本)",
   "gui.stationdata.diagram.pat.empty": "左の「+ パターン」から繰り返しダイヤを作成してください",
-  "gui.stationdata.diagram.pat.preview": "予定 %s 本"
+  "gui.stationdata.diagram.pat.preview": "予定 %s 本",
+  "gui.stationdata.diagram.select_line.title": "路線を選択",
+  "gui.stationdata.diagram.select_dia.title": "ダイヤを選択",
+  "gui.stationdata.diagram.select": "選択",
+  "gui.stationdata.diagram.in_use": "使用中",
+  "gui.stationdata.diagram.new_dia": "+ 新規ダイヤ",
+  "gui.stationdata.diagram.no_dia": "保存されたダイヤがありません",
+  "gui.stationdata.diagram.line_meta": "%s 駅 · %s 種別",
+  "gui.stationdata.diagram.dia_meta": "%s 本 · %s パターン"
 }

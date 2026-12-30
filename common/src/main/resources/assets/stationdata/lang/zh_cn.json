@@ -164,5 +164,13 @@
   "gui.stationdata.diagram.pat.expand_all": "全部展开",
   "gui.stationdata.diagram.pat.expanded": "已自动展开 %s 趟班次 (当前共 %s 趟)",
   "gui.stationdata.diagram.pat.empty": "点击左侧「+ 新模板」创建重复排班规律",
-  "gui.stationdata.diagram.pat.preview": "预计 %s 趟"
+  "gui.stationdata.diagram.pat.preview": "预计 %s 趟",
+  "gui.stationdata.diagram.select_line.title": "选择线路",
+  "gui.stationdata.diagram.select_dia.title": "选择运行图 (ダイヤ)",
+  "gui.stationdata.diagram.select": "选择",
+  "gui.stationdata.diagram.in_use": "使用中",
+  "gui.stationdata.diagram.new_dia": "+ 新建运行图",
+  "gui.stationdata.diagram.no_dia": "当前线路暂无已保存的运行图",
+  "gui.stationdata.diagram.line_meta": "%s 站 · %s 种别",
+  "gui.stationdata.diagram.dia_meta": "%s 趟班次 · %s 个模板"
 }

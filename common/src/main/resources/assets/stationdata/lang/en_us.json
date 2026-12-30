@@ -164,5 +164,13 @@
   "gui.stationdata.diagram.pat.expand_all": "Expand All",
   "gui.stationdata.diagram.pat.expanded": "Auto-expanded %s trip(s) (%s total)",
   "gui.stationdata.diagram.pat.empty": "Click '+ Pattern' to create a repeating timetable cycle",
-  "gui.stationdata.diagram.pat.preview": "Est. %s trip(s)"
+  "gui.stationdata.diagram.pat.preview": "Est. %s trip(s)",
+  "gui.stationdata.diagram.select_line.title": "Select Line",
+  "gui.stationdata.diagram.select_dia.title": "Select Diagram",
+  "gui.stationdata.diagram.select": "Select",
+  "gui.stationdata.diagram.in_use": "Active",
+  "gui.stationdata.diagram.new_dia": "+ New Dia",
+  "gui.stationdata.diagram.no_dia": "No saved diagrams for this line",
+  "gui.stationdata.diagram.line_meta": "%s stops · %s svc",
+  "gui.stationdata.diagram.dia_meta": "%s trip(s) · %s pattern(s)"
 }
